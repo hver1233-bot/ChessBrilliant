@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>3D Шахматы Pro — Стили, Сила ИИ и Отмена хода</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;touch-action:none}
+body{background:#0d1018;color:#f0f4f8;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overflow:hidden;width:100vw;height:100vh}
+#ui-top{position:absolute;top:0;left:0;right:0;padding:10px 12px;display:flex;flex-direction:column;gap:8px;background:linear-gradient(to bottom,rgba(10,12,18,.92),rgba(10,12,18,0));z-index:10;pointer-events:none}
+.top-row{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.status-box{background:rgba(25,30,45,.85);backdrop-filter:blur(8px);padding:7px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.16);font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px}
+.turn-dot{width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 8px #fff}
+.turn-dot.black{background:#222;border:2px solid #888;box-shadow:0 0 8px #000}
+.controls{pointer-events:auto;display:flex;gap:5px;flex-wrap:wrap}
+button{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.22);padding:7px 10px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;backdrop-filter:blur(6px);transition:transform .1s,background .15s}
+button:active{background:rgba(255,255,255,.28);transform:scale(.95)}
+button:disabled{opacity:.4;pointer-events:none}
+#ui-bottom{position:absolute;bottom:12px;left:0;right:0;text-align:center;font-size:12px;color:rgba(255,255,255,.65);pointer-events:none;z-index:10;text-shadow:0 1px 4px #000}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:20;backdrop-filter:blur(5px)}
+.modal-card{background:#1a2030;border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:20px;text-align:center;width:85%;max-width:320px}
+.modal-card h2{margin-bottom:8px;font-size:19px}
+.modal-card p{margin-bottom:14px;font-size:14px;color:#b0b8c8}
+.promo-btns{display:flex;justify-content:center;gap:10px}
+.promo-btns button{font-size:24px;padding:10px 14px}
+#webgl-container{width:100%;height:100%}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}
+</script>
+</head>
+<body>
+<div id="ui-top">
+ <div class="top-row">
+  <div class="status-box"><div id="turn-dot" class="turn-dot"></div><span id="status-text">Ход белых</span></div>
+  <div class="controls">
+   <button id="btn-undo" disabled>↩ Отмена</button>
+   <button id="btn-cam">🎥 Ракурс</button>
+   <button id="btn-reset">🔄 Заново</button>
+  </div>
+ </div>
+ <div class="top-row"><div class="controls">
+  <button id="btn-ai">🤖 ИИ: Средний</button>
+  <button id="btn-theme">🎨 Стиль: Классика</button>
+ </div></div>
+</div>
+<div id="webgl-container"></div>
+<div id="ui-bottom">Зажмите фигуру и перетащите на клетку • Вращайте камеру за пустое место</div>
+<div id="modal"><div class="modal-card">
+ <h2 id="modal-title">Превращение пешки</h2><p id="modal-desc">Выберите фигуру:</p>
+ <div id="modal-actions" class="promo-btns"></div>
+</div></div>
+<script type="module">
+import * as THREE from 'three';
+const container=document.getElementById('webgl-container');
+const statusText=document.getElementById('status-text');
+const turnDot=document.getElementById('turn-dot');
+const modal=document.getElementById('modal');
+const modalTitle=document.getElementById('modal-title');
+const modalDesc=document.getElementById('modal-desc');
+const modalActions=document.getElementById('modal-actions');
+const btnUndo=document.getElementById('btn-undo');
+const AudioCtx=window.AudioContext||window.webkitAudioContext;
+let audioCtx=null;
+function playSound(type){try{if(!audioCtx)audioCtx=new AudioCtx();if(audioCtx.state==='suspended')audioCtx.resume();const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();osc.connect(gain);gain.connect(audioCtx.destination);const now=audioCtx.currentTime;if(type==='pickup'){osc.type='sine';osc.frequency.setValueAtTime(220,now);osc.frequency.exponentialRampToValueAtTime(340,now+.06);gain.gain.setValueAtTime(.12,now);gain.gain.exponentialRampToValueAtTime(.01,now+.06);osc.start(now);osc.stop(now+.06)}else if(type==='drop'){osc.type='triangle';osc.frequency.setValueAtTime(180,now);osc.frequency.exponentialRampToValueAtTime(75,now+.11);gain.gain.setValueAtTime(.24,now);gain.gain.exponentialRampToValueAtTime(.01,now+.11);osc.start(now);osc.stop(now+.11)}else if(type==='kill'){osc.type='sawtooth';osc.frequency.setValueAtTime(150,now);osc.frequency.exponentialRampToValueAtTime(32,now+.35);gain.gain.setValueAtTime(.35,now);gain.gain.exponentialRampToValueAtTime(.01,now+.35);osc.start(now);osc.stop(now+.35)}}catch(e){}}
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x0d1018);scene.fog=new THREE.FogExp2(0x0d1018,.022);
+const camera=new THREE.PerspectiveCamera(45,window.innerWidth/window.innerHeight,.1,100);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setSize(window.innerWidth,window.innerHeight);renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;container.appendChild(renderer.domElement);
+scene.add(new THREE.AmbientLight(0xffffff,.65));
+const dirLight=new THREE.DirectionalLight(0xfff5e4,1.35);dirLight.position.set(6,14,8);dirLight.castShadow=true;dirLight.shadow.mapSize.width=2048;dirLight.shadow.mapSize.height=2048;dirLight.shadow.camera.near=2;dirLight.shadow.camera.far=30;const d=6.5;dirLight.shadow.camera.left=-d;dirLight.shadow.camera.right=d;dirLight.shadow.camera.top=d;dirLight.shadow.camera.bottom=-d;dirLight.shadow.bias=-.0005;scene.add(dirLight);
+const rimLight=new THREE.DirectionalLight(0x6495ed,.65);rimLight.position.set(-7,8,-8);scene.add(rimLight);
+let camTheta=0,camPhi=.78,camRadius=13,shakeIntensity=0;
+function updateCameraPosition(){const x=camRadius*Math.sin(camPhi)*Math.sin(camTheta),y=camRadius*Math.cos(camPhi),z=camRadius*Math.sin(camPhi)*Math.cos(camTheta);camera.position.set(x,y,z);if(shakeIntensity>0){camera.position.x+=(Math.random()-.5)*shakeIntensity;camera.position.y+=(Math.random()-.5)*shakeIntensity;camera.position.z+=(Math.random()-.5)*shakeIntensity}camera.lookAt(0,.2,0)}
+updateCameraPosition();
+const THEMES=[
+{name:'Классика',bg:0x0d1018,lightSq:{color:0xe6d3b3,roughness:.45,metalness:.05},darkSq:{color:0x5c3a24,roughness:.5,metalness:.08},border:{color:0x2b190e,roughness:.6,metalness:.15},whiteP:{color:0xf7f3eb,roughness:.25,metalness:.1},blackP:{color:0x232834,roughness:.28,metalness:.25},trim:{color:0xd4af37,roughness:.25,metalness:.85},killColor:0xff4500},
+{name:'Мрамор',bg:0x13161c,lightSq:{color:0xf2f4f7,roughness:.15,metalness:.12},darkSq:{color:0x1e293b,roughness:.18,metalness:.2},border:{color:0x0f172a,roughness:.2,metalness:.4},whiteP:{color:0xffffff,roughness:.12,metalness:.15},blackP:{color:0x0f131a,roughness:.15,metalness:.35},trim:{color:0xe2e8f0,roughness:.1,metalness:.9},killColor:0x38bdf8},
+{name:'Стекло',bg:0x08121e,lightSq:{color:0xbae6fd,roughness:.08,metalness:.1,transparent:true,opacity:.72},darkSq:{color:0x0369a1,roughness:.1,metalness:.2,transparent:true,opacity:.78},border:{color:0x0c4a6e,roughness:.15,metalness:.5},whiteP:{color:0xe0f2fe,roughness:.06,metalness:.1,transparent:true,opacity:.82},blackP:{color:0x1e1b4b,roughness:.08,metalness:.25,transparent:true,opacity:.85},trim:{color:0x7dd3fc,roughness:.1,metalness:.8,emissive:0x0284c7,emissiveIntensity:.3},killColor:0x00f0ff},
+{name:'Киберпанк',bg:0x090412,lightSq:{color:0x261447,roughness:.3,metalness:.6},darkSq:{color:0x0d061a,roughness:.35,metalness:.7},border:{color:0x1a0b2e,roughness:.25,metalness:.8,emissive:0x4c1d95,emissiveIntensity:.35},whiteP:{color:0x00f5d4,roughness:.2,metalness:.5,emissive:0x00bbf9,emissiveIntensity:.35},
+blackP: { color: 0xff007f, roughness: 0.2, metalness: 0.5, emissive: 0xb5179e, emissiveIntensity: 0.35 },
+trim: { color: 0xfee440, roughness: 0.15, metalness: 0.9, emissive: 0xfee440, emissiveIntensity: 0.4 },
+killColor: 0xff007f
+}
+];
+let currentThemeIdx = 0;
+// Общие материалы
+const matLightSq = new THREE.MeshStandardMaterial();
+const matDarkSq = new THREE.MeshStandardMaterial();
+const matBorder = new THREE.MeshStandardMaterial();
+const matWhitePiece = new THREE.MeshStandardMaterial();
+const matBlackPiece = new THREE.MeshStandardMaterial();
+const matGoldTrim = new THREE.MeshStandardMaterial();
+const matHighlight = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.3, emissive: 0x0284c7, emissiveIntensity: 0.45 });
+const matLastMove = new THREE.MeshStandardMaterial({ color: 0xd4b84a, roughness: 0.4, emissive: 0x856d14, emissiveIntensity: 0.3 });
+function applyTheme(idx) {
+const t = THEMES[idx];
+scene.background.setHex(t.bg);
+scene.fog.color.setHex(t.bg);
+function syncMat(mat, cfg) {
+mat.color.setHex(cfg.color);
+mat.roughness = cfg.roughness;
+mat.metalness = cfg.metalness;
+mat.transparent = !!cfg.transparent;
+mat.opacity = cfg.opacity !== undefined ? cfg.opacity : 1.0;
+mat.emissive.setHex(cfg.emissive || 0x000000);
+mat.emissiveIntensity = cfg.emissiveIntensity || 0;
+mat.needsUpdate = true;
+}
+syncMat(matLightSq, t.lightSq);
+syncMat(matDarkSq, t.darkSq);
+syncMat(matBorder, t.border);
+syncMat(matWhitePiece, t.whiteP);
+syncMat(matBlackPiece, t.blackP);
+syncMat(matGoldTrim, t.trim);
+}
+applyTheme(0);
+// 3D-доска
+const boardGroup = new THREE.Group();
+scene.add(boardGroup);
+const frameGeo = new THREE.BoxGeometry(8.9, 0.45, 8.9);
+const frameMesh = new THREE.Mesh(frameGeo, matBorder);
+frameMesh.position.y = -0.23;
+frameMesh.receiveShadow = true;
+boardGroup.add(frameMesh);
+const squareMeshes = Array.from({ length: 8 }, () => Array(8).fill(null));
+const sqGeo = new THREE.BoxGeometry(1, 0.12, 1);
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+const isLight = (r + c) % 2 === 0;
+const mesh = new THREE.Mesh(sqGeo, isLight ? matLightSq : matDarkSq);
+mesh.position.set(c - 3.5, -0.05, r - 3.5);
+mesh.receiveShadow = true;
+mesh.userData = { r, c, isLight };
+boardGroup.add(mesh);
+squareMeshes[r][c] = mesh;
+}
+}
+// Подсветка доступных ходов
+const hintGroup = new THREE.Group();
+scene.add(hintGroup);
+function clearHints() {
+while (hintGroup.children.length > 0) hintGroup.remove(hintGroup.children[0]);
+}
+function showMoveHints(moves) {
+clearHints();
+for (const m of moves) {
+const isCap = board[m.r][m.c] || m.enPassant;
+const geo = isCap ? new THREE.RingGeometry(0.32, 0.44, 32) : new THREE.CircleGeometry(0.18, 24);
+const mat = new THREE.MeshBasicMaterial({
+color: isCap ? 0xff4444 : 0x2dd4bf,
+side: THREE.DoubleSide,
+transparent: true,
+opacity: 0.85
+});
+const mesh = new THREE.Mesh(geo, mat);
+mesh.rotation.x = -Math.PI / 2;
+mesh.position.set(m.c - 3.5, 0.02, m.r - 3.5);
+hintGroup.add(mesh);
+}
+}
+// 3D-фигуры
+function createPieceMesh(type, color) {
+const group = new THREE.Group();
+const mainMat = color === 'w' ? matWhitePiece : matBlackPiece;
+function addLathe(points, mat = mainMat) {
+const pts = points.map(([x, y]) => new THREE.Vector2(x, y));
+const geo = new THREE.LatheGeometry(pts, 28);
+const mesh = new THREE.Mesh(geo, mat);
+mesh.castShadow = true;
+mesh.receiveShadow = true;
+group.add(mesh);
+return mesh;
+}
+addLathe([[0, 0], [0.38, 0], [0.38, 0.08], [0.32, 0.14], [0.34, 0.18], [0.22, 0.25]]);
+addLathe([[0.21, 0.24], [0.25, 0.27], [0.21, 0.30]], matGoldTrim);
+if (type === 'P') {
+addLathe([[0.21, 0.29], [0.16, 0.55], [0.13, 0.72], [0.22, 0.76], [0.14, 0.81], [0.21, 0.94], [0.17, 1.06], [0.08, 1.13], [0, 1.15]]);
+} else if (type === 'R') {
+addLathe([[0.22, 0.29], [0.18, 0.85], [0.28, 0.92], [0.28, 1.15], [0.19, 1.15], [0.19, 1.05], [0, 1.05]]);
+for (let i = 0; i < 6; i++) {
+const ang = (i / 6) * Math.PI * 2;
+const bMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.09), mainMat);
+bMesh.position.set(Math.cos(ang) * 0.23, 1.18, Math.sin(ang) * 0.23);
+bMesh.rotation.y = -ang;
+bMesh.castShadow = true;
+group.add(bMesh);
+}
+} else if (type === 'N') {
+addLathe([[0.22, 0.29], [0.20, 0.55], [0.16, 0.65]]);
+const shape = new THREE.Shape();
+shape.moveTo(-0.14, 0.55); shape.lineTo(0.15, 0.55); shape.lineTo(0.18, 0.85);
+shape.lineTo(0.28, 1.02); shape.lineTo(0.22, 1.14); shape.lineTo(0.05, 1.24);
+shape.lineTo(0.02, 1.34); shape.lineTo(-0.06, 1.24); shape.lineTo(-0.18, 1.05);
+shape.lineTo(-0.19, 0.75); shape.closePath();
+const headGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.18, bevelEnabled: true, bevelSegments: 3, steps: 1, bevelSize: 0.04, bevelThickness: 0.04 });
+headGeo.translate(0, 0, -0.09);
+const headMesh = new THREE.Mesh(headGeo, mainMat);
+headMesh.rotation.y = color === 'w' ? Math.PI / 2 : -Math.PI / 2;
+headMesh.castShadow = true;
+headMesh.receiveShadow = true;
+group.add(headMesh);
+} else if (type === 'B') {
+addLathe([[0.22, 0.29], [0.15, 0.90], [0.24, 0.95], [0.15, 1.01], [0.22, 1.18], [0.14, 1.35], [0.04, 1.42], [0.06, 1.47], [0, 1.50]]);
+} else if (type === 'Q') {
+addLathe([[0.24, 0.29], [0.16, 1.05], [0.26, 1.12], [0.17, 1.18], [0.26, 1.42], [0.12, 1.44], [0.09, 1.53], [0, 1.56]]);
+const orb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), matGoldTrim);
+orb.position.y = 1.60;
+group.add(orb);
+} else if (type === 'K') {
+addLathe([[0.25, 0.29], [0.17, 1.15], [0.28, 1.22], [0.18, 1.28], [0.25, 1.50], [0.08, 1.54], [0, 1.56]]);
+const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 0.06), matGoldTrim);
+vBar.position.y = 1.68;
+const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.06, 0.06), matGoldTrim);
+hBar.position.y = 1.70;
+group.add(vBar, hBar);
+}
+group.userData = { type, color };
+return group;
+}
+// Состояние игры и история ходов
+let board = [];
+let pieceMeshes = Array.from({ length: 8 }, () => Array(8).fill(null));
+let turn = 'w';
+let castling = { wK: true, wQ: true, bK: true, bQ: true };
+let enPassant = null;
+let gameOver = false;
+let lastMove = null;
+let moveHistory = [];
+// Уровни ИИ: 0 = 2 Игрока, 1 = Лёгкий, 2 = Средний, 3 = Сложный
+const AI_MODES = ['2 Игрока', 'ИИ: Лёгкий', 'ИИ: Средний', 'ИИ: Сложный'];
+let aiLevel = 2;
+let draggingPiece = null;
+const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.65);
+let activeAnims = [];
+let debrisParticles = [];
+function cloneBoard(b) {
+return b.map(row => row.map(cell => cell ? { ...cell } : null));
+}
+function rebuildMeshesFromBoard() {
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+if (pieceMeshes[r][c]) {
+scene.remove(pieceMeshes[r][c]);
+pieceMeshes[r][c] = null;
+}
+if (board[r][c]) {
+const m = createPieceMesh(board[r][c].type, board[r][c].color);
+m.position.set(c - 3.5, 0.01, r - 3.5);
+scene.add(m);
+pieceMeshes[r][c] = m;
+}
+}
+}
+}
+function saveSnapshot() {
+moveHistory.push({
+board: cloneBoard(board),
+turn,
+castling: { ...castling },
+enPassant: enPassant ? { ...enPassant } : null,
+lastMove: lastMove ? { ...lastMove } : null
+});
+btnUndo.disabled = moveHistory.length === 0;
+}
+function undoMove() {
+if (moveHistory.length === 0 || activeAnims.length > 0) return;
+let snap = moveHistory.pop();
+if (aiLevel > 0 && turn === 'w' && moveHistory.length > 0 && snap.turn === 'b') {
+snap = moveHistory.pop();
+}
+board = cloneBoard(snap.board);
+turn = snap.turn;
+castling = { ...snap.castling };
+enPassant = snap.enPassant ? { ...snap.enPassant } : null;
+lastMove = snap.lastMove ? { ...snap.lastMove } : null;
+gameOver = false;
+draggingPiece = null;
+modal.style.display = 'none';
+clearHints();
+rebuildMeshesFromBoard();
+refreshBoardColors();
+updateStatus();
+btnUndo.disabled = moveHistory.length === 0;
+playSound('drop');
+}
+function initGame() {
+activeAnims = [];
+debrisParticles.forEach(p => scene.remove(p.mesh));
+debrisParticles = [];
+clearHints();
+moveHistory = [];
+btnUndo.disabled = true;
+const back = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
+board = Array.from({ length: 8 }, () => Array(8).fill(null));
+for (let c = 0; c < 8; c++) {
+board[0][c] = { type: back[c], color: 'b' };
+board[1][c] = { type: 'P', color: 'b' };
+board[6][c] = { type: 'P', color: 'w' };
+board[7][c] = { type: back[c], color: 'w' };
+}
+rebuildMeshesFromBoard();
+turn = 'w';
+castling = { wK: true, wQ: true, bK: true, bQ: true };
+enPassant = null;
+gameOver = false;
+lastMove = null;
+draggingPiece = null;
+modal.style.display = 'none';
+refreshBoardColors();
+updateStatus();
+}
+function refreshBoardColors() {
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+const sq = squareMeshes[r][c];
+let mat = sq.userData.isLight ? matLightSq : matDarkSq;
+if (lastMove && ((lastMove.fromR === r && lastMove.fromC === c) || (lastMove.toR === r && lastMove.toC === c))) {
+mat = matLastMove;
+}
+if (draggingPiece && draggingPiece.r === r && draggingPiece.c === c) {
+mat = matHighlight;
+}
+sq.material = mat;
+}
+}
+}
+function updateStatus() {
+turnDot.className = 'turn-dot' + (turn === 'b' ? ' black' : '');
+if (gameOver) return;
+const check = isKingInCheck(board, turn);
+let text = turn === 'w' ? 'Ход белых' : (aiLevel > 0 ? 'Думает ИИ...' : 'Ход чёрных');
+if (check) text += ' (Шах!)';
+statusText.textContent = text;
+}
+// Правила шахмат
+function inBounds(r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; }
+function getPseudoMoves(b, r, c, castleState, epTarget) {
+const p = b[r][c];
+if (!p) return [];
+const moves = [];
+const dir = p.color === 'w' ? -1 : 1;
+const opp = p.color === 'w' ? 'b' : 'w';
+if (p.type === 'P') {
+if (inBounds(r + dir, c) && !b[r + dir][c]) {
+moves.push({ r: r + dir, c });
+const startRow = p.color === 'w' ? 6 : 1;
+if (r === startRow && !b[r + 2 * dir][c]) {
+moves.push({ r: r + 2 * dir, c, doublePawn: true });
+}
+}
+for (const dc of [-1, 1]) {
+const nr = r + dir, nc = c + dc;
+if (inBounds(nr, nc)) {
+if (b[nr][nc] && b[nr][nc].color === opp) {
+moves.push({ r: nr, c: nc });
+} else if (epTarget && epTarget.r === nr && epTarget.c === nc) {
+moves.push({ r: nr, c: nc, enPassant: true });
+}
+}
+}
+} else if (p.type === 'N') {
+const jumps = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+for (const [dr, dc] of jumps) {
+const nr = r + dr, nc = c + dc;
+if (inBounds(nr, nc) && (!b[nr][nc] || b[nr][nc].color === opp)) {
+moves.push({ r: nr, c: nc });
+}
+}
+} else if (p.type === 'K') {
+for (let dr = -1; dr <= 1; dr++) {
+for (let dc = -1; dc <= 1; dc++) {
+if (!dr && !dc) continue;
+const nr = r + dr, nc = c + dc;
+if (inBounds(nr, nc) && (!b[nr][nc] || b[nr][nc].color === opp)) {
+moves.push({ r: nr, c: nc });
+}
+}
+}
+if (castleState) {
+const row = p.color === 'w' ? 7 : 0;
+if (r === row && c === 4) {
+if (castleState[p.color + 'K'] && !b[row][5] && !b[row][6] && b[row][7]?.type === 'R') {
+moves.push({ r: row, c: 6, castle: 'K' });
+}
+if (castleState[p.color + 'Q'] && !b[row][3] && !b[row][2] && !b[row][1] && b[row][0]?.type === 'R') {
+moves.push({ r: row, c: 2, castle: 'Q' });
+}
+}
+}
+} else {
+const dirs = [];
+if (p.type === 'R' || p.type === 'Q') dirs.push([-1,0],[1,0],[0,-1],[0,1]);
+if (p.type === 'B' || p.type === 'Q') dirs.push([-1,-1],[-1,1],[1,-1],[1,1]);
+for (const [dr, dc] of dirs) {
+let nr = r + dr, nc = c + dc;
+while (inBounds(nr, nc)) {
+if (!b[nr][nc]) {
+moves.push({ r: nr, c: nc });
+} else {
+if (b[nr][nc].color === opp) moves.push({ r: nr, c: nc });
+break;
+}
+nr += dr; nc += dc;
+}
+}
+}
+return moves;
+}
+function isSquareAttacked(b, targetR, targetC, byColor) {
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+if (b[r][c] && b[r][c].color === byColor) {
+const moves = getPseudoMoves(b, r, c, null, null);
+if (moves.some(m => m.r === targetR && m.c === targetC)) return true;
+}
+}
+}
+return false;
+}
+function isKingInCheck(b, color) {
+let kr = -1, kc = -1;
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+if (b[r][c]?.color === color && b[r][c]?.type === 'K') {
+kr = r; kc = c; break;
+}
+}
+}
+if (kr === -1) return false;
+return isSquareAttacked(b, kr, kc, color === 'w' ? 'b' : 'w');
+}
+function applyMoveToBoard(b, fromR, fromC, move) {
+const nb = cloneBoard(b);
+const p = nb[fromR][fromC];
+nb[fromR][fromC] = null;
+if (move.enPassant) nb[fromR][move.c] = null;
+if (move.castle) {
+const row = fromR;
+if (move.castle === 'K') { nb[row][5] = nb[row][7]; nb[row][7] = null; }
+else { nb[row][3] = nb[row][0]; nb[row][0] = null; }
+}
+nb[move.r][move.c] = p;
+if (p.type === 'P' && (move.r === 0 || move.r === 7)) {
+nb[move.r][move.c].type = 'Q';
+}
+return nb;
+}
+function getLegalMoves(b, r, c, castleState, epTarget) {
+const p = b[r][c];
+if (!p) return [];
+const pseudo = getPseudoMoves(b, r, c, castleState, epTarget);
+const opp = p.color === 'w' ? 'b' : 'w';
+return pseudo.filter(m => {
+if (m.castle) {
+if (isKingInCheck(b, p.color)) return false;
+const midC = m.castle === 'K' ? 5 : 3;
+if (isSquareAttacked(b, r, midC, opp)) return false;
+}
+const nb = applyMoveToBoard(b, r, c, m);
+return !isKingInCheck(nb, p.color);
+});
+}
+function hasAnyLegalMoves(b, color, castleState, epTarget) {
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+if (b[r][c]?.color === color) {
+if (getLegalMoves(b, r, c, castleState, epTarget).length > 0) return true;
+}
+}
+}
+return false;
+}
+// 3D-анимация убийства фигуры
+function triggerKillAnimation(victimMesh, victimColor) {
+playSound('kill');
+shakeIntensity = 0.35;
+const pos = victimMesh.position.clone();
+scene.remove(victimMesh);
+const ringGeo = new THREE.RingGeometry(0.1, 0.25, 32);
+const ringMat = new THREE.MeshBasicMaterial({
+color: THEMES[currentThemeIdx].killColor,
+side: THREE.DoubleSide,
+transparent: true,
+opacity: 1
+});
+const ring = new THREE.Mesh(ringGeo, ringMat);
+ring.rotation.x = -Math.PI / 2;
+ring.position.set(pos.x, 0.04, pos.z);
+scene.add(ring);
+activeAnims.push({ type: 'shockwave', mesh: ring, t: 0, duration: 0.45 });
+const chunkMat = victimColor === 'w' ? matWhitePiece : matBlackPiece;
+const sparkMat = new THREE.MeshBasicMaterial({ color: THEMES[currentThemeIdx].killColor });
+for (let i = 0; i < 34; i++) {
+const isSpark = i % 3 === 0;
+const size = isSpark ? 0.07 : (0.10 + Math.random() * 0.12);
+const geo = isSpark ? new THREE.OctahedronGeometry(size) : new THREE.DodecahedronGeometry(size);
+const chunk = new THREE.Mesh(geo, isSpark ? sparkMat : chunkMat);
+chunk.position.set(
+pos.x + (Math.random() - 0.5) * 0.3,
+pos.y + 0.2 + Math.random() * 0.9,
+pos.z + (Math.random() - 0.5) * 0.3
+);
+chunk.castShadow = !isSpark;
+scene.add(chunk);
+const angle = Math.random() * Math.PI * 2;
+const speed = 1.8 + Math.random() * 3.8;
+debrisParticles.push({
+mesh: chunk,
+vx: Math.cos(angle) * speed,
+vy: 3.2 + Math.random() * 4.5,
+vz: Math.sin(angle) * speed,
+rx: (Math.random() - 0.5) * 14,
+ry: (Math.random() - 0.5) * 14,
+life: 1.0
+});
+}
+}
+// Выполнение хода
+function performMove(fromR, fromC, move, isDraggedDrop = false) {
+saveSnapshot();
+const piece = board[fromR][fromC];
+const attackerMesh = pieceMeshes[fromR][fromC];
+let victimR = move.r, victimC = move.c;
+if (move.enPassant) victimR = fromR;
+const capturedPiece = board[victimR][victimC];
+const victimMesh = pieceMeshes[victimR][victimC];
+board[fromR][fromC] = null;
+pieceMeshes[fromR][fromC] = null;
+if (move.enPassant) {
+board[victimR][victimC] = null;
+pieceMeshes[victimR][victimC] = null;
+}
+if (move.castle) {
+const row = fromR;
+const rookFromC = move.castle === 'K' ? 7 : 0;
+const rookToC = move.castle === 'K' ? 5 : 3;
+const rookMesh = pieceMeshes[row][rookFromC];
+board[row][rookToC] = board[row][rookFromC];
+board[row][rookFromC] = null;
+pieceMeshes[row][rookToC] = rookMesh;
+pieceMeshes[row][rookFromC] = null;
+activeAnims.push({
+type: 'slide',
+mesh: rookMesh,
+start: rookMesh.position.clone(),
+end: new THREE.Vector3(rookToC - 3.5, 0.01, row - 3.5),
+t: 0,
+duration: 0.25
+});
+}
+board[move.r][move.c] = piece;
+pieceMeshes[move.r][move.c] = attackerMesh;
+if (piece.type === 'K') {
+castling[piece.color + 'K'] = false;
+castling[piece.color + 'Q'] = false;
+}
+if (piece.type === 'R') {
+if (fromR === 7 && fromC === 0) castling.wQ = false;
+if (fromR === 7 && fromC === 7) castling.wK = false;
+if (fromR === 0 && fromC === 0) castling.bQ = false;
+if (fromR === 0 && fromC === 7) castling.bK = false;
+}
+if (move.r === 7 && move.c === 0) castling.wQ = false;
+if (move.r === 7 && move.c === 7) castling.wK = false;
+if (move.r === 0 && move.c === 0) castling.bQ = false;
+if (move.r === 0 && move.c === 7) castling.bK = false;
+enPassant = move.doublePawn ? { r: (fromR + move.r) / 2, c: fromC } : null;
+lastMove = { fromR, fromC, toR: move.r, toC: move.c };
+refreshBoardColors();
+const targetPos = new THREE.Vector3(move.c - 3.5, 0.01, move.r - 3.5);
+const finalize = () => {
+if (piece.type === 'P' && (move.r === 0 || move.r === 7)) {
+if (aiLevel > 0 && piece.color === 'b') {
+promotePiece(move.r, move.c, 'Q');
+nextTurn();
+} else {
+openPromotionModal(move.r, move.c);
+}
+} else {
+nextTurn();
+}
+};
+if (capturedPiece && victimMesh) {
+const startPos = attackerMesh.position.clone();
+if (isDraggedDrop) startPos.y = Math.max(startPos.y, 1.4);
+activeAnims.push({
+type: 'killSlam',
+mesh: attackerMesh,
+victimMesh,
+victimColor: capturedPiece.color,
+start: startPos,
+end: targetPos,
+t: 0,
+duration: isDraggedDrop ? 0.28 : 0.45,
+smashed: false,
+onComplete: finalize
+});
+} else {
+activeAnims.push({
+type: isDraggedDrop ? 'drop' : 'leap',
+mesh: attackerMesh,
+start: attackerMesh.position.clone(),
+end: targetPos,
+t: 0,
+duration: isDraggedDrop ? 0.16 : 0.30,
+onComplete: () => {
+playSound('drop');
+finalize();
+}
+});
+}
+}
+function promotePiece(r, c, newType) {
+const color = board[r][c].color;
+board[r][c].type = newType;
+scene.remove(pieceMeshes[r][c]);
+const newMesh = createPieceMesh(newType, color);
+newMesh.position.set(c - 3.5, 0.01, r - 3.5);
+scene.add(newMesh);
+pieceMeshes[r][c] = newMesh;
+}
+function openPromotionModal(r, c) {
+modalTitle.textContent = 'Превращение пешки';
+modalDesc.textContent = 'Выберите новую фигуру:';
+modalActions.innerHTML = '';
+const list = [
+{ type: 'Q', icon: '♛' },
+{ type: 'R', icon: '♜' },
+{ type: 'B', icon: '♝' },
+{ type: 'N', icon: '♞' }
+];
+list.forEach(item => {
+const btn = document.createElement('button');
+btn.textContent = item.icon;
+btn.onclick = () => {
+promotePiece(r, c, item.type);
+modal.style.display = 'none';
+nextTurn();
+};
+modalActions.appendChild(btn);
+});
+modal.style.display = 'flex';
+}
+function nextTurn() {
+turn = turn === 'w' ? 'b' : 'w';
+if (!hasAnyLegalMoves(board, turn, castling, enPassant)) {
+gameOver = true;
+const check = isKingInCheck(board, turn);
+const winner = turn === 'w' ? 'Чёрные' : 'Белые';
+statusText.textContent = check ? `Мат! Победили ${winner}` : 'Пат! Ничья';
+modalTitle.textContent = check ? 'Шах и мат!' : 'Ничья!';
+modalDesc.textContent = check ? `Победили ${winner}.` : 'На доске пат.';
+modalActions.innerHTML = '';
+const replayBtn = document.createElement('button'); replayBtn.textContent = 'Играть снова'; replayBtn.onclick = initGame; modalActions.appendChild(replayBtn);
+modal.style.display = 'flex';
+return;
+}
+updateStatus();
+if (aiLevel > 0 && turn === 'b' && !gameOver) {
+setTimeout(runAI, 320);
+}
+}
+// Умный ИИ (Минимакс + Альфа-бета отсечение)
+const weights = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 20000 };
+const pstPawn = [
+[ 0,  0,  0,  0,  0,  0,  0,  0],
+[ 5, 10, 10,-20,-20, 10, 10,  5],
+[ 5, -5,-10,  0,  0,-10, -5,  5],
+[ 0,  0,  0, 20, 20,  0,  0,  0],
+[ 5,  5, 10, 25, 25, 10,  5,  5],
+[10, 10, 10, 20, 20, 10, 10, 10],
+[ 0,  0,  0,  0,  0,  0,  0,  0],
+[ 0,  0,  0,  0,  0,  0,  0,  0]
+];
+function evalBoard(b) {
+let score = 0;
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+const p = b[r][c];
+if (!p) continue;
+let v = weights[p.type];
+if (p.type === 'P') {
+v += p.color === 'b' ? pstPawn[r][c] : pstPawn[7 - r][c];
+} else {
+v += (7 - (Math.abs(3.5 - r) + Math.abs(3.5 - c))) * 5;
+}
+score += p.color === 'b' ? v : -v;
+}
+}
+return score;
+}
+function getAllMovesForColor(b, color, castleState, epTarget) {
+const list = [];
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+if (b[r][c]?.color === color) {
+const ms = getLegalMoves(b, r, c, castleState, epTarget);
+for (const m of ms) {
+list.push({ fromR: r, fromC: c, move: m, isCap: !!b[m.r][m.c] });
+}
+}
+}
+}
+list.sort((a, b) => (b.isCap ? 1 : 0) - (a.isCap ? 1 : 0));
+return list;
+}
+function minimax(b, depth, alpha, beta, isMaximizing) {
+if (depth === 0) return evalBoard(b);
+const color = isMaximizing ? 'b' : 'w';
+const moves = getAllMovesForColor(b, color, null, null);
+if (moves.length === 0) {
+if (isKingInCheck(b, color)) return isMaximizing ? -99999 - depth : 99999 + depth;
+return 0;
+}
+if (isMaximizing) {
+let maxEval = -Infinity;
+for (const item of moves) {
+const nb = applyMoveToBoard(b, item.fromR, item.fromC, item.move);
+const ev = minimax(nb, depth - 1, alpha, beta, false);
+maxEval = Math.max(maxEval, ev);
+alpha = Math.max(alpha, ev);
+if (beta <= alpha) break;
+}
+return maxEval;
+} else {
+let minEval = Infinity;
+for (const item of moves) {
+const nb = applyMoveToBoard(b, item.fromR, item.fromC, item.move);
+const ev = minimax(nb, depth - 1, alpha, beta, true);
+minEval = Math.min(minEval, ev);
+beta = Math.min(beta, ev);
+if (beta <= alpha) break;
+}
+return minEval;
+}
+}
+function runAI() {
+if (gameOver || turn !== 'b') return;
+const moves = getAllMovesForColor(board, 'b', castling, enPassant);
+if (!moves.length) return;
+if (aiLevel === 1) {
+const pick = moves[Math.floor(Math.random() * moves.length)];
+performMove(pick.fromR, pick.fromC, pick.move, false);
+return;
+}
+const searchDepth = aiLevel === 2 ? 1 : 2;
+let bestVal = -Infinity;
+let bestList = [];
+for (const item of moves) {
+const nb = applyMoveToBoard(board, item.fromR, item.fromC, item.move);
+const val = minimax(nb, searchDepth, -Infinity, Infinity, false);
+if (val > bestVal) {
+bestVal = val;
+bestList = [item];
+} else if (val === bestVal) {
+bestList.push(item);
+}
+}
+const pick = bestList[Math.floor(Math.random() * bestList.length)];
+performMove(pick.fromR, pick.fromC, pick.move, false);
+}
+// Перетаскивание фигур (Drag-and-Drop) и вращение камеры
+const raycaster = new THREE.Raycaster();
+const pointerNDC = new THREE.Vector2();
+function setPointerNDC(clientX, clientY) {
+pointerNDC.x = (clientX / window.innerWidth) * 2 - 1;
+pointerNDC.y = -(clientY / window.innerHeight) * 2 + 1;
+}
+let isOrbiting = false;
+let lastPointerX = 0, lastPointerY = 0;
+function onPointerDown(clientX, clientY) {
+if (gameOver || activeAnims.length > 0) return;
+if (aiLevel > 0 && turn === 'b') return;
+setPointerNDC(clientX, clientY);
+raycaster.setFromCamera(pointerNDC, camera);
+const ownMeshes = [];
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+if (board[r][c]?.color === turn && pieceMeshes[r][c]) ownMeshes.push(pieceMeshes[r][c]);
+}
+}
+const hits = raycaster.intersectObjects(ownMeshes, true);
+if (hits.length > 0) {
+let obj = hits[0].object;
+while (obj.parent && !obj.userData.type) obj = obj.parent;
+let foundR = -1, foundC = -1;
+for (let r = 0; r < 8; r++) {
+for (let c = 0; c < 8; c++) {
+if (pieceMeshes[r][c] === obj) { foundR = r; foundC = c; break; }
+}
+}
+if (foundR !== -1) {
+const legal = getLegalMoves(board, foundR, foundC, castling, enPassant);
+draggingPiece = {
+r: foundR,
+c: foundC,
+mesh: obj,
+validMoves: legal,
+startWorld: obj.position.clone()
+};
+obj.position.y = 0.85;
+playSound('pickup');
+showMoveHints(legal);
+refreshBoardColors();
+return;
+}
+}
+isOrbiting = true;
+lastPointerX = clientX;
+lastPointerY = clientY;
+}
+function onPointerMove(clientX, clientY) {
+if (draggingPiece) {
+setPointerNDC(clientX, clientY);
+raycaster.setFromCamera(pointerNDC, camera);
+const targetPoint = new THREE.Vector3();
+if (raycaster.ray.intersectPlane(dragPlane, targetPoint)) {
+const cx = Math.max(-4.1, Math.min(4.1, targetPoint.x));
+const cz = Math.max(-4.1, Math.min(4.1, targetPoint.z));
+draggingPiece.mesh.position.x = cx;
+draggingPiece.mesh.position.z = cz;
+draggingPiece.mesh.position.y = 0.85 + Math.sin(performance.now() * 0.01) * 0.05;
+draggingPiece.mesh.rotation.z = (draggingPiece.startWorld.x - cx) * 0.06;
+draggingPiece.mesh.rotation.x = (cz - draggingPiece.startWorld.z) * 0.06;
+}
+return;
+}
+if (isOrbiting) {
+const dx = clientX - lastPointerX;
+const dy = clientY - lastPointerY;
+camTheta -= dx * 0.008;
+camPhi = Math.max(0.28, Math.min(1.32, camPhi - dy * 0.007));
+lastPointerX = clientX;
+lastPointerY = clientY;
+}
+}
+function onPointerUp() {
+if (draggingPiece) {
+const dp = draggingPiece;
+draggingPiece = null;
+dp.mesh.rotation.set(0, 0, 0);
+clearHints();
+const dropC = Math.round(dp.mesh.position.x + 3.5);
+const dropR = Math.round(dp.mesh.position.z + 3.5);
+const matchedMove = dp.validMoves.find(m => m.r === dropR && m.c === dropC);
+if (matchedMove) {
+performMove(dp.r, dp.c, matchedMove, true);
+} else {
+activeAnims.push({
+type: 'drop',
+mesh: dp.mesh,
+start: dp.mesh.position.clone(),
+end: dp.startWorld,
+t: 0,
+duration: 0.18,
+onComplete: () => playSound('drop')
+});
+}
+refreshBoardColors();
+}
+isOrbiting = false;
+}
+renderer.domElement.addEventListener('touchstart', e => {
+e.preventDefault();
+if (e.touches.length === 1) onPointerDown(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+renderer.domElement.addEventListener('touchmove', e => {
+e.preventDefault();
+if (e.touches.length === 1) onPointerMove(e.touches[0].clientX, e.touches[0].clientY);
+}, { passive: false });
+renderer.domElement.addEventListener('touchend', e => {
+e.preventDefault();
+onPointerUp();
+});
+renderer.domElement.addEventListener('mousedown', e => onPointerDown(e.clientX, e.clientY));
+window.addEventListener('mousemove', e => onPointerMove(e.clientX, e.clientY));
+window.addEventListener('mouseup', onPointerUp);
+// Кнопки управления
+btnUndo.onclick = undoMove;
+document.getElementById('btn-ai').onclick = function () {
+aiLevel = (aiLevel + 1) % AI_MODES.length;
+this.textContent = '🤖 ' + AI_MODES[aiLevel];
+updateStatus();
+if (aiLevel > 0 && turn === 'b' && !gameOver && activeAnims.length === 0) runAI();
+};
+document.getElementById('btn-theme').onclick = function () {
+currentThemeIdx = (currentThemeIdx + 1) % THEMES.length;
+applyTheme(currentThemeIdx);
+this.textContent = '🎨 Стиль: ' + THEMES[currentThemeIdx].name;
+refreshBoardColors();
+};
+let camPreset = 0;
+document.getElementById('btn-cam').onclick = function () {
+camPreset = (camPreset + 1) % 3;
+if (camPreset === 0) { camTheta = 0; camPhi = 0.78; }
+else if (camPreset === 1) { camTheta = 0.65; camPhi = 0.72; }
+else { camTheta = Math.PI; camPhi = 0.78; }
+};
+document.getElementById('btn-reset').onclick = initGame;
+window.addEventListener('resize', () => {
+camera.aspect = window.innerWidth / window.innerHeight;
+camera.updateProjectionMatrix();
+renderer.setSize(window.innerWidth, window.innerHeight);
+});
+// Главный цикл рендера
+let prevTime = performance.now();
+function animate(now) {
+requestAnimationFrame(animate);
+const dt = Math.min(0.05, (now - prevTime) / 1000);
+prevTime = now;
+if (shakeIntensity > 0) shakeIntensity = Math.max(0, shakeIntensity - dt * 1.4);
+updateCameraPosition();
+for (let i = activeAnims.length - 1; i >= 0; i--) {
+const a = activeAnims[i];
+a.t += dt;
+const p = Math.min(1, a.t / a.duration);
+const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+if (a.type === 'slide' || a.type === 'drop') {
+a.mesh.position.lerpVectors(a.start, a.end, ease);
+} else if (a.type === 'leap') {
+a.mesh.position.lerpVectors(a.start, a.end, ease);
+a.mesh.position.y += Math.sin(p * Math.PI) * 0.65;
+} else if (a.type === 'killSlam') {
+a.mesh.position.x = THREE.MathUtils.lerp(a.start.x, a.end.x, ease);
+a.mesh.position.z = THREE.MathUtils.lerp(a.start.z, a.end.z, ease);
+const arc = Math.sin(p * Math.PI) * 1.85;
+a.mesh.position.y = THREE.MathUtils.lerp(a.start.y, a.end.y, p * p) + arc;
+a.mesh.rotation.x = Math.sin(p * Math.PI * 2) * 0.35;
+if (p >= 0.78 && !a.smashed) {
+a.smashed = true;
+triggerKillAnimation(a.victimMesh, a.victimColor);
+}
+} else if (a.type === 'shockwave') {
+const s = 1 + p * 6.5;
+a.mesh.scale.set(s, s, 1);
+a.mesh.material.opacity = 1 - p;
+}
+if (p >= 1) {
+if (a.mesh && a.type !== 'shockwave') a.mesh.rotation.set(0, 0, 0);
+if (a.type === 'shockwave') scene.remove(a.mesh);
+activeAnims.splice(i, 1);
+if (a.onComplete) a.onComplete();
+}
+}
+for (let i = debrisParticles.length - 1; i >= 0; i--) {
+const dp = debrisParticles[i];
+dp.mesh.position.x += dp.vx * dt;
+dp.mesh.position.y += dp.vy * dt;
+dp.mesh.position.z += dp.vz * dt;
+dp.vy -= 14.5 * dt;
+dp.mesh.rotation.x += dp.rx * dt;
+dp.mesh.rotation.y += dp.ry * dt;
+if (dp.mesh.position.y < 0.06) {
+dp.mesh.position.y = 0.06;
+dp.vy *= -0.45;
+dp.vx *= 0.7;
+dp.vz *= 0.7;
+}
+dp.life -= dt * 0.9;
+dp.mesh.scale.setScalar(Math.max(0.01, dp.life));
+if (dp.life <= 0) {
+scene.remove(dp.mesh);
+debrisParticles.splice(i, 1);
+}
+}
+renderer.render(scene, camera);
+}
+initGame();
+requestAnimationFrame(animate);
+
+</script>
+</body>
+</html>
