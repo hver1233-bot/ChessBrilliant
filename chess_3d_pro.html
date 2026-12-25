@@ -72,6 +72,83 @@ const modalTitle=document.getElementById('modal-title');
 const modalDesc=document.getElementById('modal-desc');
 const modalActions=document.getElementById('modal-actions');
 const btnUndo=document.getElementById('btn-undo');
+
+const onlinePanel=document.getElementById('online-panel');
+const onlineInfo=document.getElementById('online-info');
+const onlineBadge=document.getElementById('online-badge');
+let onlineSocket=null, onlineMode=false, onlineColor=null, onlineRoomCode=null, reconnectingRoom=false;
+try { const saved=JSON.parse(localStorage.getItem('chessbrilliant-online')||'null'); if(saved){onlineMode=true;onlineColor=saved.color;onlineRoomCode=saved.roomCode;} } catch(e) {}
+function onlineState(){return {board:cloneBoard(board),turn,castling:{...castling},enPassant:enPassant?{...enPassant}:null,lastMove:lastMove?{...lastMove}:null,gameOver};}
+function updateOnlineBadge(text){onlineBadge.style.display=onlineMode?'flex':'none';onlineBadge.textContent=text;}
+function applyOnlineState(state){
+ if(!state||!Array.isArray(state.board)||state.board.length!==8)return;
+ board=state.board.map(row=>row.map(p=>p?{...p}:null)); turn=state.turn;
+ castling={...state.castling}; enPassant=state.enPassant?{...state.enPassant}:null;
+ lastMove=state.lastMove?{...state.lastMove}:null; gameOver=!!state.gameOver;
+ activeAnims=[]; draggingPiece=null; clearHints(); modal.style.display='none';
+ rebuildMeshesFromBoard(); refreshBoardColors();
+ if(!gameOver&&!hasAnyLegalMoves(board,turn,castling,enPassant))gameOver=true;
+ if(gameOver){const check=isKingInCheck(board,turn);statusText.textContent=check?'Мат! Победили '+(turn==='w'?'Чёрные':'Белые'):'Пат! Ничья';}
+ else updateStatus();
+ btnUndo.disabled=true;
+}
+function broadcastOnlineState(){if(onlineMode&&onlineSocket&&onlineSocket.connected)onlineSocket.emit('state',{state:onlineState(),lastMove});}
+function setOnlineRoom(code,color){
+ onlineMode=true;onlineRoomCode=code;onlineColor=color;
+ localStorage.setItem('chessbrilliant-online',JSON.stringify({roomCode:code,color}));
+ aiLevel=0;document.getElementById('btn-ai').textContent='🤖 2 Игрока';
+ document.getElementById('btn-reset').disabled=true;btnUndo.disabled=true;
+ updateOnlineBadge('Комната '+code+' · '+(color==='w'?'Белые':'Чёрные'));
+ onlineInfo.textContent='Ты играешь '+(color==='w'?'белыми':'чёрными')+'. Код: '+code;
+ document.getElementById('btn-leave-room').style.display='inline-block';
+}
+function connectOnline(){
+ if(!window.io){onlineInfo.textContent='Socket.IO не загрузился. Открой игру через Render.';return;}
+ if(onlineSocket)return;
+ onlineSocket=io({transports:['websocket','polling']});
+ onlineSocket.on('connect',()=>{
+  onlineInfo.textContent='Соединение установлено.';
+  if(onlineMode&&onlineRoomCode&&onlineColor&&!reconnectingRoom){
+   reconnectingRoom=true;
+   onlineSocket.emit('reconnectRoom',{roomCode:onlineRoomCode,color:onlineColor},res=>{
+    reconnectingRoom=false;if(!res||!res.ok)onlineInfo.textContent=(res&&res.error)||'Не удалось восстановить комнату.';
+   });
+  }
+ });
+ onlineSocket.on('disconnect',()=>{if(onlineMode)onlineInfo.textContent='Связь потеряна. Переподключаемся…';});
+ onlineSocket.on('connect_error',()=>{onlineInfo.textContent='Не удаётся подключиться к серверу. Попробуй позже.';});
+ onlineSocket.on('roomJoined',data=>{
+  setOnlineRoom(data.roomCode,data.color);
+  if(data.state)applyOnlineState(data.state);
+  onlineInfo.textContent='Комната '+data.roomCode+'. '+(data.opponentConnected?'Друг подключён.':'Ожидаем второго игрока…');
+ });
+ onlineSocket.on('opponentStatus',data=>{onlineInfo.textContent=data.connected?'Друг подключился!':'Друг отключился. Ожидаем переподключения…';});
+ onlineSocket.on('stateUpdate',data=>{if(data.state)applyOnlineState(data.state);});
+ onlineSocket.on('syncError',data=>{onlineInfo.textContent=data.message||'Синхронизация позиции.';});
+}
+document.getElementById('btn-online').onclick=()=>{onlinePanel.style.display='flex';connectOnline();};
+document.getElementById('btn-close-online').onclick=()=>onlinePanel.style.display='none';
+document.getElementById('btn-create-room').onclick=()=>{
+ connectOnline();if(!onlineSocket)return;
+ const begin=()=>onlineSocket.emit('createRoom',onlineState(),res=>{
+  if(res&&res.ok){setOnlineRoom(res.roomCode,'w');onlineInfo.textContent='Отправь другу код '+res.roomCode;}
+  else onlineInfo.textContent=(res&&res.error)||'Ошибка создания комнаты.';
+ });
+ if(onlineSocket.connected)begin();else onlineSocket.once('connect',begin);
+};
+document.getElementById('btn-join-room').onclick=()=>{
+ const code=document.getElementById('room-code-input').value.trim().toUpperCase();
+ if(!code){onlineInfo.textContent='Введи код комнаты.';return;}
+ connectOnline();const join=()=>onlineSocket.emit('joinRoom',code,res=>{if(!res||!res.ok)onlineInfo.textContent=(res&&res.error)||'Не удалось подключиться.';});
+ if(onlineSocket.connected)join();else onlineSocket.once('connect',join);
+};
+document.getElementById('btn-leave-room').onclick=()=>{
+ if(onlineSocket)onlineSocket.emit('leaveRoom');
+ onlineMode=false;onlineColor=null;onlineRoomCode=null;localStorage.removeItem('chessbrilliant-online');
+ document.getElementById('btn-reset').disabled=false;onlineBadge.style.display='none';
+ document.getElementById('btn-leave-room').style.display='none';onlineInfo.textContent='Ты вышел из комнаты.';
+};
+
 const AudioCtx=window.AudioContext||window.webkitAudioContext;
 let audioCtx=null;
 function playSound(type){try{if(!audioCtx)audioCtx=new AudioCtx();if(audioCtx.state==='suspended')audioCtx.resume();const osc=audioCtx.createOscillator(),gain=audioCtx.createGain();osc.connect(gain);gain.connect(audioCtx.destination);const now=audioCtx.currentTime;if(type==='pickup'){osc.type='sine';osc.frequency.setValueAtTime(220,now);osc.frequency.exponentialRampToValueAtTime(340,now+.06);gain.gain.setValueAtTime(.12,now);gain.gain.exponentialRampToValueAtTime(.01,now+.06);osc.start(now);osc.stop(now+.06)}else if(type==='drop'){osc.type='triangle';osc.frequency.setValueAtTime(180,now);osc.frequency.exponentialRampToValueAtTime(75,now+.11);gain.gain.setValueAtTime(.24,now);gain.gain.exponentialRampToValueAtTime(.01,now+.11);osc.start(now);osc.stop(now+.11)}else if(type==='kill'){osc.type='sawtooth';osc.frequency.setValueAtTime(150,now);osc.frequency.exponentialRampToValueAtTime(32,now+.35);gain.gain.setValueAtTime(.35,now);gain.gain.exponentialRampToValueAtTime(.01,now+.35);osc.start(now);osc.stop(now+.35)}}catch(e){}}
