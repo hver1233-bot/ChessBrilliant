@@ -130,6 +130,7 @@ document.getElementById('btn-online').onclick=()=>{onlinePanel.style.display='fl
 document.getElementById('btn-close-online').onclick=()=>onlinePanel.style.display='none';
 document.getElementById('btn-create-room').onclick=()=>{
  connectOnline();if(!onlineSocket)return;
+ aiLevel=0;initGame();
  const begin=()=>onlineSocket.emit('createRoom',onlineState(),res=>{
   if(res&&res.ok){setOnlineRoom(res.roomCode,'w');onlineInfo.textContent='Отправь другу код '+res.roomCode;}
   else onlineInfo.textContent=(res&&res.error)||'Ошибка создания комнаты.';
