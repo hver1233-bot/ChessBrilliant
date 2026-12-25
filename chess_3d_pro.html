@@ -24,6 +24,9 @@ button:disabled{opacity:.4;pointer-events:none}
 .promo-btns{display:flex;justify-content:center;gap:10px}
 .promo-btns button{font-size:24px;padding:10px 14px}
 #webgl-container{width:100%;height:100%}
+#online-panel{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.78);z-index:30}
+#online-panel .modal-card{width:min(92%,360px)}
+#online-panel input{width:100%;padding:11px;border-radius:9px;background:#0d1422;color:#fff;text-align:center;margin:8px 0}
 </style>
 <script type="importmap">
 {"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}
@@ -44,12 +47,21 @@ button:disabled{opacity:.4;pointer-events:none}
   <button id="btn-theme">🎨 Стиль: Классика</button>
  </div></div>
 </div>
+<div class="top-row" style="pointer-events:auto;justify-content:flex-end"><div class="controls"><button id="btn-online">🌐 Онлайн</button><span id="online-badge" class="status-box" style="display:none">Не в комнате</span></div></div>
+</div>
+<div id="online-panel"><div class="modal-card">
+<h2>Онлайн-матч</h2><p>Создай комнату или введи код друга.</p>
+<input id="room-code-input" maxlength="8" placeholder="КОД КОМНАТЫ">
+<div class="controls" style="justify-content:center"><button id="btn-create-room">Создать комнату</button><button id="btn-join-room">Подключиться</button></div>
+<p id="online-info"></p><div class="controls" style="justify-content:center"><button id="btn-close-online">Закрыть</button><button id="btn-leave-room" style="display:none">Выйти</button></div>
+</div></div>
 <div id="webgl-container"></div>
 <div id="ui-bottom">Зажмите фигуру и перетащите на клетку • Вращайте камеру за пустое место</div>
 <div id="modal"><div class="modal-card">
  <h2 id="modal-title">Превращение пешки</h2><p id="modal-desc">Выберите фигуру:</p>
  <div id="modal-actions" class="promo-btns"></div>
 </div></div>
+<script src="/socket.io/socket.io.js"></script>
 <script type="module">
 import * as THREE from 'three';
 const container=document.getElementById('webgl-container');
