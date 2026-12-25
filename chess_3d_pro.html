@@ -738,6 +738,7 @@ gameOver = true;
 const check = isKingInCheck(board, turn);
 const winner = turn === 'w' ? 'Чёрные' : 'Белые';
 statusText.textContent = check ? `Мат! Победили ${winner}` : 'Пат! Ничья';
+broadcastOnlineState();
 modalTitle.textContent = check ? 'Шах и мат!' : 'Ничья!';
 modalDesc.textContent = check ? `Победили ${winner}.` : 'На доске пат.';
 modalActions.innerHTML = '';
@@ -746,7 +747,8 @@ modal.style.display = 'flex';
 return;
 }
 updateStatus();
-if (aiLevel > 0 && turn === 'b' && !gameOver) {
+broadcastOnlineState();
+if (!onlineMode && aiLevel > 0 && turn === 'b' && !gameOver) {
 setTimeout(runAI, 320);
 }
 }
@@ -860,7 +862,8 @@ let isOrbiting = false;
 let lastPointerX = 0, lastPointerY = 0;
 function onPointerDown(clientX, clientY) {
 if (gameOver || activeAnims.length > 0) return;
-if (aiLevel > 0 && turn === 'b') return;
+if (onlineMode && turn !== onlineColor) return;
+if (!onlineMode && aiLevel > 0 && turn === 'b') return;
 setPointerNDC(clientX, clientY);
 raycaster.setFromCamera(pointerNDC, camera);
 const ownMeshes = [];
@@ -966,12 +969,12 @@ renderer.domElement.addEventListener('mousedown', e => onPointerDown(e.clientX, 
 window.addEventListener('mousemove', e => onPointerMove(e.clientX, e.clientY));
 window.addEventListener('mouseup', onPointerUp);
 // Кнопки управления
-btnUndo.onclick = undoMove;
+btnUndo.onclick = () => {if(!onlineMode)undoMove();else onlineInfo.textContent='Отмена хода отключена в онлайн-матче.';};
 document.getElementById('btn-ai').onclick = function () {
 aiLevel = (aiLevel + 1) % AI_MODES.length;
 this.textContent = '🤖 ' + AI_MODES[aiLevel];
 updateStatus();
-if (aiLevel > 0 && turn === 'b' && !gameOver && activeAnims.length === 0) runAI();
+if (!onlineMode && aiLevel > 0 && turn === 'b' && !gameOver && activeAnims.length === 0) runAI();
 };
 document.getElementById('btn-theme').onclick = function () {
 currentThemeIdx = (currentThemeIdx + 1) % THEMES.length;
@@ -986,7 +989,7 @@ if (camPreset === 0) { camTheta = 0; camPhi = 0.78; }
 else if (camPreset === 1) { camTheta = 0.65; camPhi = 0.72; }
 else { camTheta = Math.PI; camPhi = 0.78; }
 };
-document.getElementById('btn-reset').onclick = initGame;
+document.getElementById('btn-reset').onclick = () => {if(!onlineMode)initGame();else onlineInfo.textContent='Нельзя перезапустить партию только на своём компьютере.';};
 window.addEventListener('resize', () => {
 camera.aspect = window.innerWidth / window.innerHeight;
 camera.updateProjectionMatrix();
