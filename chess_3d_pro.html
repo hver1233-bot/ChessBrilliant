@@ -512,7 +512,7 @@ function showMoveQualityBadge(mesh,record){
  activeQualityBadge.expiresAt=performance.now()+12000;
 }
 function recordCompletedMove(record,mesh){
- record.fenAfter=boardToFEN(board,turn===record.color?'b':'w',castling,enPassant,gameRecords.length+1);
+ record.fenAfter=boardToFEN(board,record.color==='w'?'b':'w',castling,enPassant,gameRecords.length+1);
  record.uci=squareName(record.fromR,record.fromC)+squareName(record.toR,record.toC)+(record.promotion||'');
  gameRecords.push(record);
  showMoveQualityBadge(mesh,record);
