@@ -230,6 +230,34 @@ boardGroup.add(mesh);
 squareMeshes[r][c] = mesh;
 }
 }
+// Координаты шахматной доски: буквы файлов и номера рядов по всем краям.
+function addBoardCoordinate(text,x,z){
+ const canvas=document.createElement('canvas');
+ canvas.width=128; canvas.height=128;
+ const ctx=canvas.getContext('2d');
+ ctx.clearRect(0,0,128,128);
+ ctx.font='bold 76px Arial';
+ ctx.textAlign='center'; ctx.textBaseline='middle';
+ ctx.fillStyle='#f3e7c7';
+ ctx.shadowColor='#111827'; ctx.shadowBlur=12;
+ ctx.fillText(text,64,65);
+ const texture=new THREE.CanvasTexture(canvas);
+ texture.colorSpace=THREE.SRGBColorSpace;
+ const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthWrite:false}));
+ sprite.position.set(x,0.12,z);
+ sprite.scale.set(0.34,0.34,1);
+ boardGroup.add(sprite);
+}
+for(let c=0;c<8;c++){
+ const file=String.fromCharCode(97+c), x=c-3.5;
+ addBoardCoordinate(file,x,-4.48);
+ addBoardCoordinate(file,x,4.48);
+}
+for(let r=0;r<8;r++){
+ const rank=String(8-r), z=r-3.5;
+ addBoardCoordinate(rank,-4.48,z);
+ addBoardCoordinate(rank,4.48,z);
+}
 // Подсветка доступных ходов
 const hintGroup = new THREE.Group();
 scene.add(hintGroup);
@@ -510,7 +538,7 @@ function isBrilliantSacrifice(record,bestMatch,loss){
  return !!record.sacrificeCandidate&&['N','B','R'].includes(hanging.type);
 }
 function classifyMove(loss,bestMatch,record){
- if(isBrilliantSacrifice(record,bestMatch,loss))return {symbol:'💎',label:'Бриллиантовый ход',color:'#c6a5ff'};
+ if(isBrilliantSacrifice(record,bestMatch,loss))return {symbol:'💎',label:'Бриллиант',color:'#c6a5ff'};
  if(loss<=10||bestMatch&&loss<=18)return {symbol:'★',label:'Лучший ход',color:'#65e6a5'};
  if(loss<=25)return {symbol:'!',label:'Замечательный ход',color:'#5bd6ff'};
  if(loss<=50)return {symbol:'✓',label:'Хороший ход',color:'#70df91'};
