@@ -346,11 +346,9 @@ function ensureStockfish(){
  if(stockfishReadyPromise)return stockfishReadyPromise;
  stockfishReadyPromise=new Promise((resolve,reject)=>{
   try{
-   const engineBase='https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/';
-    const workerSource='self.Module={locateFile:function(path){return '+JSON.stringify(engineBase)+'+path;}};importScripts('+JSON.stringify(engineBase+'stockfish-19-lite-single.js')+');';
-    const workerBlobUrl=URL.createObjectURL(new Blob([workerSource],{type:'text/javascript'}));
-    stockfishWorker=new Worker(workerBlobUrl);
-    URL.revokeObjectURL(workerBlobUrl);
+   // Загружаем Stockfish с этого же сервера: jsDelivr ограничивает размер npm-пакета.
+    // JS и WASM должны лежать рядом с chess_3d_pro.html в корне public-папки.
+    stockfishWorker=new Worker('/stockfish-19-lite-single.js');
    const fail=()=>{stockfishReadyPromise=null;try{stockfishWorker.terminate();}catch(e){}stockfishWorker=null;reject(new Error('Не удалось загрузить Stockfish'));};
    const timer=setTimeout(fail,18000);
    stockfishWorker.onerror=fail;
