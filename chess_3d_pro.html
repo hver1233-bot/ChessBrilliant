@@ -392,21 +392,28 @@ function classifyMove(loss,bestMatch){
  return {symbol:'??',label:'Зевок',color:'#ff5d68'};
 }
 function scoreToCentipawns(result){return result.scoreType==='mate'?(result.score>0?30000-Math.abs(result.score): -30000+Math.abs(result.score)):result.score;}
-async function analyzeMoveRecord(record){
- try{
-  const before=await evaluateFEN(record.fenBefore,8);
-  const after=await evaluateFEN(record.fenAfter,8);
-  const beforeCp=scoreToCentipawns(before),afterCp=-scoreToCentipawns(after);
-  const loss=Math.max(0,beforeCp-afterCp);
-  const quality=classifyMove(loss,before.bestMove===record.uci);
-  record.loss=loss;record.quality=quality;record.bestMove=before.bestMove;record.evalBefore=beforeCp/100;record.evalAfter=afterCp/100;
-  if(activeQualityBadge&&activeQualityBadge.record===record)updateQualityBadge(quality);
-  return record;
- }catch(error){
-  record.analysisError=true;
-  if(activeQualityBadge&&activeQualityBadge.record===record)updateQualityBadge({symbol:'?',label:'Анализ недоступен',color:'#94a3b8'});
-  return record;
- }
+const moveAnalysisPromises=new WeakMap();
+function analyzeMoveRecord(record){
+ if(moveAnalysisPromises.has(record))return moveAnalysisPromises.get(record);
+ const task=(async()=>{
+  try{
+   // Глубина 5 ускоряет массовый анализ длинных партий.
+   const before=await evaluateFEN(record.fenBefore,5);
+   const after=await evaluateFEN(record.fenAfter,5);
+   const beforeCp=scoreToCentipawns(before),afterCp=-scoreToCentipawns(after);
+   const loss=Math.max(0,beforeCp-afterCp);
+   const quality=classifyMove(loss,before.bestMove===record.uci);
+   record.loss=loss;record.quality=quality;record.bestMove=before.bestMove;record.evalBefore=beforeCp/100;record.evalAfter=afterCp/100;
+   if(activeQualityBadge&&activeQualityBadge.record===record)updateQualityBadge(quality);
+   return record;
+  }catch(error){
+   record.analysisError=true;
+   if(activeQualityBadge&&activeQualityBadge.record===record)updateQualityBadge({symbol:'?',label:'Анализ недоступен',color:'#94a3b8'});
+   return record;
+  }
+ })();
+ moveAnalysisPromises.set(record,task);
+ return task;
 }
 function updateQualityBadge(quality){
  if(!activeQualityBadge)return;
@@ -894,7 +901,7 @@ async function showGameAnalysis(){
   const accuracy=list=>list.length?Math.round(list.reduce((sum,m)=>sum+(m.analysisError?50:Math.max(0,100-(m.loss||0)*.28)),0)/list.length):0;
   const whiteAcc=accuracy(byColor.w),blackAcc=accuracy(byColor.b);
   const rows=analyzed.map((m,i)=>'<div class="analysis-move"><strong>'+(i+1)+'. '+(m.color==='w'?'♙':'♟')+'</strong><span>'+squareName(m.fromR,m.fromC)+' → '+squareName(m.toR,m.toC)+' <span style="color:'+(m.quality?.color||'#94a3b8')+'">'+(m.quality?.symbol||'…')+' '+(m.quality?.label||'Нет данных')+'</span>'+(m.bestMove&&m.bestMove!==m.uci?'<br><span class="analysis-muted">Лучше было: '+m.bestMove+'</span>':'')+'</span><span class="analysis-muted">'+(m.loss==null?'—':(m.loss/100).toFixed(2))+' п.</span></div>').join('');
-  analysisResults.innerHTML='<div class="analysis-summary"><div class="analysis-stat"><b>Белые</b><br>'+whiteAcc+'% точность</div><div class="analysis-stat"><b>Чёрные</b><br>'+blackAcc+'% точность</div><div class="analysis-stat"><b>Ходов</b><br>'+analyzed.length+'</div></div><div class="analysis-muted">График преимущества (оценка в пользу белых)</div><canvas id="analysis-eval-graph" style="width:100%;height:130px;display:block;background:#101827;border-radius:10px;margin:8px 0 12px"></canvas><div class="analysis-muted">Оценка точности приблизительная; движок Stockfish 19 Lite, глубина 8.</div>'+rows;
+  analysisResults.innerHTML='<div class="analysis-summary"><div class="analysis-stat"><b>Белые</b><br>'+whiteAcc+'% точность</div><div class="analysis-stat"><b>Чёрные</b><br>'+blackAcc+'% точность</div><div class="analysis-stat"><b>Ходов</b><br>'+analyzed.length+'</div></div><div class="analysis-muted">График преимущества (оценка в пользу белых)</div><canvas id="analysis-eval-graph" style="width:100%;height:130px;display:block;background:#101827;border-radius:10px;margin:8px 0 12px"></canvas><div class="analysis-muted">Оценка точности приблизительная; движок Stockfish 19 Lite, глубина 5.</div>'+rows;
   const graph=document.getElementById('analysis-eval-graph'),ctx=graph.getContext('2d'),dpr=window.devicePixelRatio||1,w=Math.max(300,graph.clientWidth),h=130;
   graph.width=w*dpr;graph.height=h*dpr;ctx.scale(dpr,dpr);ctx.strokeStyle='#64748b';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();
   const values=analyzed.map(m=>Math.max(-5,Math.min(5,(m.evalAfter||0)*(m.color==='w'?1:-1))));
