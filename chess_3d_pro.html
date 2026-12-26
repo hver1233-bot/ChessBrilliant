@@ -473,7 +473,11 @@ function countAttackersOnSquare(b,r,c,color){
  let count=0;
  for(let y=0;y<8;y++)for(let x=0;x<8;x++){
   const p=b[y][x];
-  if(p&&p.color===color&&getPseudoMoves(b,y,x,null,null).some(m=>m.r===r&&m.c===c))count++;
+  if(!p||p.color!==color)continue;
+  if(p.type==='P'){
+   const dir=p.color==='w'?-1:1;
+   if(y+dir===r&&Math.abs(x-c)===1)count++;
+  }else if(getPseudoMoves(b,y,x,null,null).some(m=>m.r===r&&m.c===c))count++;
  }
  return count;
 }
