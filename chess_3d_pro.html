@@ -383,6 +383,28 @@ let lastMove = null;
 let moveHistory = [];
 let gameRecords = [];
 let activeQualityBadge = null;
+// Компактная локальная дебютная книга: UCI-линии известных вариантов.
+// Метка показывается только если вся сыгранная последовательность совпадает
+// с началом хотя бы одной линии из этой книги.
+const OPENING_BOOK_LINES=[
+"e2e4 e7e5 g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1 f8e7",
+"e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 c2c3 g8f6 d2d4 e5d4 c3d4",
+"e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 d2d3 f8c5",
+"e2e4 c7c5 g1f3 d7d6 d2d4 c5d4 f3d4 g8f6 b1c3",
+"e2e4 c7c5 g1f3 e7e6 d2d4 c5d4 f3d4",
+"e2e4 e7e6 d2d4 d7d5 b1c3 f8b4",
+"e2e4 c7c6 d2d4 d7d5 b1c3 d5e4 c3e4",
+"d2d4 d7d5 c2c4 e7e6 b1c3 g8f6 c1g5 f8e7 e2e3",
+"d2d4 g8f6 c2c4 g7g6 b1c3 f8g7 e2e4 d7d6",
+"d2d4 g8f6 c2c4 e7e6 b1c3 f8b4",
+"c2c4 e7e5 b1c3 g8f6 g2g3 d7d5",
+"g1f3 d7d5 d2d4 g8f6 c2c4 e7e6"
+].map(line=>line.split(" "));
+function isTheoreticalBookMove(records){
+ const played=records.map(r=>r.uci);
+ if(!played.length||played.length>24)return false;
+ return OPENING_BOOK_LINES.some(line=>played.length<=line.length&&played.every((move,i)=>line[i]===move));
+}
 let stockfishWorker = null, stockfishReadyPromise = null, stockfishQueue = Promise.resolve();
 let activeEngineJob = null;
 // Уровни ИИ: 0 = 2 Игрока, 1 = Лёгкий, 2 = Средний, 3 = Сложный
@@ -643,12 +665,30 @@ function updateQualityBadge(quality){
  badge.sprite.userData.qualityLabel=quality.label;
  badge.expiresAt=performance.now()+5000;
 }
+function makeBookBadgeSprite(){
+ const canvas=document.createElement('canvas');canvas.width=160;canvas.height=160;
+ const ctx=canvas.getContext('2d');
+ const grad=ctx.createRadialGradient(48,38,4,80,82,72);
+ grad.addColorStop(0,'#fff6c9');grad.addColorStop(.18,'#e8bd54');grad.addColorStop(.72,'#9b6824');grad.addColorStop(1,'#30203b');
+ ctx.fillStyle=grad;ctx.beginPath();ctx.arc(80,76,65,0,Math.PI*2);ctx.fill();
+ ctx.lineWidth=5;ctx.strokeStyle='rgba(255,244,190,.9)';ctx.stroke();
+ ctx.font='78px "Segoe UI Emoji",Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('📖',80,80);
+ const texture=new THREE.CanvasTexture(canvas);texture.needsUpdate=true;
+ const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthTest:false}));
+ sprite.scale.set(.58,.58,1);return sprite;
+}
 function showMoveQualityBadge(mesh,record){
- if(activeQualityBadge){scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.map?.dispose();activeQualityBadge.sprite.material.dispose();}
+ if(activeQualityBadge){
+  scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.map?.dispose();activeQualityBadge.sprite.material.dispose();
+  if(activeQualityBadge.bookSprite){scene.remove(activeQualityBadge.bookSprite);activeQualityBadge.bookSprite.material.map?.dispose();activeQualityBadge.bookSprite.material.dispose();}
+ }
  const material=new THREE.SpriteMaterial({transparent:true,depthTest:false});
  const sprite=new THREE.Sprite(material);sprite.scale.set(.72,.72,1);scene.add(sprite);
- activeQualityBadge={sprite,mesh,record,expiresAt:performance.now()+12000};
- sprite.position.set(mesh.position.x,mesh.position.y+2.35,mesh.position.z);
+ const bookSprite=isTheoreticalBookMove(gameRecords)?makeBookBadgeSprite():null;
+ if(bookSprite)scene.add(bookSprite);
+ activeQualityBadge={sprite,bookSprite,mesh,record,expiresAt:performance.now()+12000};
+ sprite.position.set(mesh.position.x-(bookSprite?.35:0),mesh.position.y+2.35,mesh.position.z);
+ if(bookSprite)bookSprite.position.set(mesh.position.x+.42,mesh.position.y+2.35,mesh.position.z);
  updateQualityBadge({symbol:'…',label:'Анализ хода',color:'#8bd5ff'});
  activeQualityBadge.expiresAt=performance.now()+12000;
 }
@@ -690,7 +730,11 @@ function undoMove() {
 if (moveHistory.length === 0 || activeAnims.length > 0) return;
 let snap = moveHistory.pop();
 gameRecords.length=snap.gameRecordsLength??gameRecords.length;
-if(activeQualityBadge){scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.dispose();activeQualityBadge=null;}
+if(activeQualityBadge){
+ scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.map?.dispose();activeQualityBadge.sprite.material.dispose();
+ if(activeQualityBadge.bookSprite){scene.remove(activeQualityBadge.bookSprite);activeQualityBadge.bookSprite.material.map?.dispose();activeQualityBadge.bookSprite.material.dispose();}
+ activeQualityBadge=null;
+}
 if (aiLevel > 0 && turn === 'w' && moveHistory.length > 0 && snap.turn === 'b') {
 snap = moveHistory.pop();
 }
@@ -1392,8 +1436,15 @@ prevTime = now;
 if (shakeIntensity > 0) shakeIntensity = Math.max(0, shakeIntensity - dt * 1.4);
 if(activeQualityBadge){
  const b=activeQualityBadge;
- if(b.mesh){b.sprite.position.set(b.mesh.position.x,b.mesh.position.y+2.35,b.mesh.position.z);}
- if(now>b.expiresAt){scene.remove(b.sprite);b.sprite.material.map?.dispose();b.sprite.material.dispose();activeQualityBadge=null;}
+ if(b.mesh){
+  b.sprite.position.set(b.mesh.position.x-(b.bookSprite?.35:0),b.mesh.position.y+2.35,b.mesh.position.z);
+  if(b.bookSprite)b.bookSprite.position.set(b.mesh.position.x+.42,b.mesh.position.y+2.35,b.mesh.position.z);
+ }
+ if(now>b.expiresAt){
+  scene.remove(b.sprite);b.sprite.material.map?.dispose();b.sprite.material.dispose();
+  if(b.bookSprite){scene.remove(b.bookSprite);b.bookSprite.material.map?.dispose();b.bookSprite.material.dispose();}
+  activeQualityBadge=null;
+ }
 }
 updateCameraPosition();
 for (let i = activeAnims.length - 1; i >= 0; i--) {
