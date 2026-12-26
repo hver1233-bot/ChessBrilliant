@@ -444,7 +444,7 @@ function evaluateFEN(fen){
    worker.onmessage=handleMessage;
    try{
     worker.postMessage('position fen '+validFen);
-    worker.postMessage('go movetime 250');
+    worker.postMessage('go movetime 500');
    }catch(error){resetStockfishWorker(worker,error);finish(error);}
   });
  };
@@ -455,7 +455,7 @@ function evaluateFEN(fen){
  return task;
 }
 function parseAnalysisBoard(fen){
- const placement=String(fen||'').trim().split(/\\s+/)[0];
+ const placement=String(fen||'').trim().split(/\s+/)[0];
  if(!placement)return null;
  const rows=placement.split('/');
  if(rows.length!==8)return null;
@@ -482,27 +482,26 @@ function countAttackersOnSquare(b,r,c,color){
  return count;
 }
 function isBrilliantSacrifice(record){
- // Ищем реальную тактическую жертву: ценная фигура на поле под боем,
- // причём соперник атакует её не слабее, чем наша сторона защищает.
+ // Эвристика жертвы: ход лучшей линии оставляет ценную фигуру под боем,
+ // а итоговая оценка Stockfish подтверждает достаточную компенсацию.
  const b=parseAnalysisBoard(record?.fenAfter);
- if(!b||!Number.isInteger(record?.toR)||!Number.isInteger(record?.toC))return false;
+ if(!record?.sacrificeCandidate||!b||!Number.isInteger(record?.toR)||!Number.isInteger(record?.toC))return false;
  const piece=b[record.toR][record.toC];
  if(!piece||piece.color!==record.color||!['N','B','R','Q'].includes(piece.type))return false;
  const enemy=piece.color==='w'?'b':'w';
  const attackers=countAttackersOnSquare(b,record.toR,record.toC,enemy);
  if(!attackers)return false;
  const defenders=countAttackersOnSquare(b,record.toR,record.toC,piece.color);
- // Не называем бриллиантом обычную разменную/защищённую позицию.
  return attackers>defenders;
 }
 function classifyMove(loss,bestMatch,record){
- // Бриллиант требует лучшего хода, конкретной тактической жертвы и почти нулевой потери оценки.
- if(bestMatch&&loss<=15&&isBrilliantSacrifice(record))return {symbol:'💎',label:'Бриллиантовый ход',color:'#c6a5ff'};
- if(bestMatch&&loss<=18)return {symbol:'★',label:'Лучший ход',color:'#65e6a5'};
- if(loss<=18)return {symbol:'!',label:'Замечательный ход',color:'#5bd6ff'};
- if(loss<=45)return {symbol:'✓',label:'Хороший ход',color:'#70df91'};
- if(loss<=90)return {symbol:'?!',label:'Неточность',color:'#f5d35e'};
- if(loss<=180)return {symbol:'?',label:'Ошибка',color:'#ff9b45'};
+ // Бриллиант: лучший/почти лучший ход, реальная угроза потери ценной фигуры и сохранённая оценка.
+ if(loss<=12&&(bestMatch||loss<=5)&&isBrilliantSacrifice(record))return {symbol:'💎',label:'Бриллиантовый ход',color:'#c6a5ff'};
+ if(loss<=10||bestMatch&&loss<=18)return {symbol:'★',label:'Лучший ход',color:'#65e6a5'};
+ if(loss<=25)return {symbol:'!',label:'Замечательный ход',color:'#5bd6ff'};
+ if(loss<=50)return {symbol:'✓',label:'Хороший ход',color:'#70df91'};
+ if(loss<=100)return {symbol:'?!',label:'Неточность',color:'#f5d35e'};
+ if(loss<=200)return {symbol:'?',label:'Ошибка',color:'#ff9b45'};
  return {symbol:'??',label:'Зевок',color:'#ff5d68'};
 }
 function scoreToCentipawns(result){return result.scoreType==='mate'?(result.score>0?30000-Math.abs(result.score): -30000+Math.abs(result.score)):result.score;}
