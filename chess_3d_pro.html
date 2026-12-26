@@ -386,7 +386,7 @@ function evaluateFEN(fen){
    const timer=setTimeout(()=>{
     try{if(worker===stockfishWorker)worker.postMessage('stop');}catch(e){}
     finish(new Error('Stockfish timeout'));
-   },20000);
+   },12000);
    worker.onmessage=e=>{
     const line=String(e.data||'');
     const m=line.match(/\bscore (cp|mate) (-?\d+)/);
@@ -395,7 +395,7 @@ function evaluateFEN(fen){
    };
    try{
     worker.postMessage('position fen '+fen);
-    worker.postMessage('go movetime 700');
+    worker.postMessage('go movetime 250');
    }catch(error){finish(error);}
   });
  };
@@ -430,6 +430,8 @@ function analyzeMoveRecord(record){
    return record;
   }catch(error){
    record.analysisError=true;
+   record.analysisErrorMessage=String(error&&error.message||error||'Неизвестная ошибка');
+   moveAnalysisPromises.delete(record);
    if(activeQualityBadge&&activeQualityBadge.record===record)updateQualityBadge({symbol:'?',label:'Анализ недоступен',color:'#94a3b8'});
    return record;
   }
@@ -904,7 +906,7 @@ setTimeout(runAI, 320);
 }
 }
 async function showGameAnalysis(){
- modalTitle.textContent='Анализ партии';modalDesc.textContent='Stockfish разбирает каждый ход. Не закрывай окно во время анализа.';analysisResults.style.display='block';analysisResults.innerHTML='<div class="analysis-muted">Подготавливаем движок Stockfish…</div>';modalActions.innerHTML='';
+ modalTitle.textContent='Анализ партии';modalDesc.textContent='Stockfish быстро проверяет позиции. Ходы с ошибками будут отдельно отмечены.';analysisResults.style.display='block';analysisResults.innerHTML='<div class="analysis-muted">Подготавливаем движок Stockfish…</div>';modalActions.innerHTML='';
  const closeBtn=document.createElement('button');closeBtn.textContent='Закрыть';closeBtn.onclick=()=>{modal.style.display='none';};modalActions.appendChild(closeBtn);
  modal.querySelector('.modal-card').classList.add('analysis-wide');modal.style.display='flex';
  if(!gameRecords.length){analysisResults.innerHTML='<p>В этой партии пока нет записанных ходов.</p>';return;}
@@ -916,7 +918,8 @@ async function showGameAnalysis(){
    if(!rec.quality)await analyzeMoveRecord(rec);
    analyzed.push(rec);
    const completed=analyzed.length,total=gameRecords.length;
-   analysisResults.innerHTML='<div class="analysis-muted">Анализ ходов: '+completed+' / '+total+'</div>';
+   const failed=analyzed.filter(m=>m.analysisError).length;
+   analysisResults.innerHTML='<div class="analysis-muted">Проверено ходов: '+completed+' / '+total+' · успешно: '+(completed-failed)+' · с ошибкой: '+failed+'</div>';
   }
   const byColor={w:[],b:[]};
   analyzed.forEach((rec,i)=>{(byColor[rec.color]||byColor.w).push(rec);});
