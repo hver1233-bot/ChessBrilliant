@@ -79,18 +79,14 @@ const onlineInfo=document.getElementById('online-info');
 const onlineBadge=document.getElementById('online-badge');
 let onlineSocket=null, onlineMode=false, onlineColor=null, onlineRoomCode=null, reconnectingRoom=false;
 try { const saved=JSON.parse(localStorage.getItem('chessbrilliant-online')||'null'); if(saved){onlineMode=true;onlineColor=saved.color;onlineRoomCode=saved.roomCode;} } catch(e) {}
-function onlineState(){return {board:cloneBoard(board),turn,castling:{...castling},enPassant:enPassant?{...enPassant}:null,lastMove:lastMove?{...lastMove}:null,gameOver};}
+function onlineState(){return {board:cloneBoard(board),turn,castling:{...castling},enPassant:enPassant?{...enPassant}:null,lastMove:lastMove?{...lastMove}:null,gameOver,gameRecords:gameRecords.map(r=>({...r,quality:r.quality?{...r.quality}:null}))};}
 function updateOnlineBadge(text){onlineBadge.style.display=onlineMode?'flex':'none';onlineBadge.textContent=text;}
 function applyOnlineState(state){
  if(!state||!Array.isArray(state.board)||state.board.length!==8)return;
- const oldBoard=cloneBoard(board),oldTurn=turn,oldCastling={...castling},oldEp=enPassant?{...enPassant}:null,oldLast=lastMove?{...lastMove}:null;
- const incomingLast=state.lastMove?{...state.lastMove}:null;
- const newRemoteMove=incomingLast&&(!oldLast||incomingLast.fromR!==oldLast.fromR||incomingLast.fromC!==oldLast.fromC||incomingLast.toR!==oldLast.toR||incomingLast.toC!==oldLast.toC)&&oldBoard[incomingLast.fromR]?.[incomingLast.fromC];
- const remoteRecord=newRemoteMove?{fenBefore:boardToFEN(oldBoard,oldTurn,oldCastling,oldEp,gameRecords.length),color:oldBoard[incomingLast.fromR][incomingLast.fromC].color,pieceType:oldBoard[incomingLast.fromR][incomingLast.fromC].type,fromR:incomingLast.fromR,fromC:incomingLast.fromC,toR:incomingLast.toR,toC:incomingLast.toC}:null;
  board=state.board.map(row=>row.map(p=>p?{...p}:null)); turn=state.turn;
+ if(Array.isArray(state.gameRecords))gameRecords=state.gameRecords.map(r=>({...r,quality:r.quality?{...r.quality}:null}));
  castling={...state.castling}; enPassant=state.enPassant?{...state.enPassant}:null;
  lastMove=state.lastMove?{...state.lastMove}:null; gameOver=!!state.gameOver;
- if(remoteRecord){remoteRecord.fenAfter=boardToFEN(board,turn,castling,enPassant,gameRecords.length+1);remoteRecord.uci=squareName(remoteRecord.fromR,remoteRecord.fromC)+squareName(remoteRecord.toR,remoteRecord.toC);gameRecords.push(remoteRecord);}
  activeAnims=[]; draggingPiece=null; clearHints(); modal.style.display='none';
  rebuildMeshesFromBoard(); refreshBoardColors();
  if(!gameOver&&!hasAnyLegalMoves(board,turn,castling,enPassant))gameOver=true;
@@ -489,6 +485,7 @@ btnUndo.disabled = moveHistory.length === 0;
 playSound('drop');
 }
 function initGame() {
+modal.querySelector('.modal-card').classList.remove('analysis-wide');analysisResults.style.display='none';
 gameRecords=[];
 if(activeQualityBadge){scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.map?.dispose();activeQualityBadge.sprite.material.dispose();activeQualityBadge=null;}
 activeAnims = [];
