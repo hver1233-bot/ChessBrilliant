@@ -454,9 +454,46 @@ function evaluateFEN(fen){
  task.catch(()=>{if(evaluationCache.get(validFen)===task)evaluationCache.delete(validFen);});
  return task;
 }
+function parseAnalysisBoard(fen){
+ const placement=String(fen||'').trim().split(/\\s+/)[0];
+ if(!placement)return null;
+ const rows=placement.split('/');
+ if(rows.length!==8)return null;
+ const b=rows.map(row=>{
+  const cells=[];
+  for(const ch of row){
+   if(/[1-8]/.test(ch)){for(let n=0;n<Number(ch);n++)cells.push(null);}
+   else if(/[prnbqk]/i.test(ch))cells.push({type:ch.toUpperCase(),color:ch===ch.toUpperCase()?'w':'b'});
+  }
+  return cells;
+ });
+ return b.every(row=>row.length===8)?b:null;
+}
+function countAttackersOnSquare(b,r,c,color){
+ let count=0;
+ for(let y=0;y<8;y++)for(let x=0;x<8;x++){
+  const p=b[y][x];
+  if(p&&p.color===color&&getPseudoMoves(b,y,x,null,null).some(m=>m.r===r&&m.c===c))count++;
+ }
+ return count;
+}
+function isBrilliantSacrifice(record){
+ // Ищем реальную тактическую жертву: ценная фигура на поле под боем,
+ // причём соперник атакует её не слабее, чем наша сторона защищает.
+ const b=parseAnalysisBoard(record?.fenAfter);
+ if(!b||!Number.isInteger(record?.toR)||!Number.isInteger(record?.toC))return false;
+ const piece=b[record.toR][record.toC];
+ if(!piece||piece.color!==record.color||!['N','B','R','Q'].includes(piece.type))return false;
+ const enemy=piece.color==='w'?'b':'w';
+ const attackers=countAttackersOnSquare(b,record.toR,record.toC,enemy);
+ if(!attackers)return false;
+ const defenders=countAttackersOnSquare(b,record.toR,record.toC,piece.color);
+ // Не называем бриллиантом обычную разменную/защищённую позицию.
+ return attackers>defenders;
+}
 function classifyMove(loss,bestMatch,record){
- // Бриллиант — осторожная эвристика: лучший ход с неочевидной жертвой фигуры.
- if(bestMatch&&record?.sacrificeCandidate&&loss<=15)return {symbol:'💎',label:'Бриллиантовый ход',color:'#c6a5ff'};
+ // Бриллиант требует лучшего хода, конкретной тактической жертвы и почти нулевой потери оценки.
+ if(bestMatch&&loss<=15&&isBrilliantSacrifice(record))return {symbol:'💎',label:'Бриллиантовый ход',color:'#c6a5ff'};
  if(bestMatch&&loss<=18)return {symbol:'★',label:'Лучший ход',color:'#65e6a5'};
  if(loss<=18)return {symbol:'!',label:'Замечательный ход',color:'#5bd6ff'};
  if(loss<=45)return {symbol:'✓',label:'Хороший ход',color:'#70df91'};
@@ -842,7 +879,7 @@ duration: 0.25
 });
 }
 board[move.r][move.c] = piece;
-moveRecord.sacrificeCandidate=piece.type!=='P'&&piece.type!=='K'&&!moveRecord.wasCapture&&isSquareAttacked(board,move.r,move.c,piece.color==='w'?'b':'w');
+moveRecord.sacrificeCandidate=piece.type!=='P'&&piece.type!=='K'&&isSquareAttacked(board,move.r,move.c,piece.color==='w'?'b':'w');
 pieceMeshes[move.r][move.c] = attackerMesh;
 if (piece.type === 'K') {
 castling[piece.color + 'K'] = false;
