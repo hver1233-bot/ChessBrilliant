@@ -389,9 +389,9 @@ function evaluateFEN(fen){
    },20000);
    worker.onmessage=e=>{
     const line=String(e.data||'');
-    const m=line.match(/\\bscore (cp|mate) (-?\\d+)/);
+    const m=line.match(/\bscore (cp|mate) (-?\d+)/);
     if(m){scoreType=m[1];score=Number(m[2]);}
-    if(line.startsWith('bestmove ')){bestMove=line.split(/\\s+/)[1];finish();}
+    if(line.startsWith('bestmove ')){bestMove=line.split(/\s+/)[1];finish();}
    };
    try{
     worker.postMessage('position fen '+fen);
