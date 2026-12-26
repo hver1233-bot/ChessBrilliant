@@ -569,14 +569,24 @@ function isBrilliantSacrifice(record,bestMatch,loss){
  // Minor/rook sacrifices still need the move's own sacrifice motif.
  return !!record.sacrificeCandidate&&['N','B','R'].includes(hanging.type);
 }
+// Приближение Expected Points: перевод оценки Stockfish в ожидаемый результат
+// партии. Точная рейтинговая модель Chess.com закрыта, поэтому используем
+// прозрачную sigmoid-модель без привязки к рейтингу игрока.
+function expectedPointsFromCp(cp){
+ const bounded=Math.max(-1200,Math.min(1200,cp));
+ return 1/(1+Math.exp(-bounded/180));
+}
 function classifyMove(loss,bestMatch,record){
- if(isBrilliantSacrifice(record,bestMatch,loss))return {symbol:'💎',label:'Бриллиант',color:'#c6a5ff'};
- if(loss<=10||bestMatch&&loss<=18)return {symbol:'★',label:'Лучший ход',color:'#65e6a5'};
- if(loss<=25)return {symbol:'!',label:'Замечательный ход',color:'#5bd6ff'};
- if(loss<=50)return {symbol:'✓',label:'Хороший ход',color:'#70df91'};
- if(loss<=100)return {symbol:'?!',label:'Неточность',color:'#f5d35e'};
- if(loss<=200)return {symbol:'?',label:'Ошибка',color:'#ff9b45'};
- return {symbol:'??',label:'Зевок',color:'#ff5d68'};
+ if(isBrilliantSacrifice(record,bestMatch,loss))return {symbol:'◆',label:'Бриллиант',color:'#19d9d0',kind:'brilliant'};
+ const before=record&&Number.isFinite(record.evalBefore)?record.evalBefore*100:0;
+ const after=record&&Number.isFinite(record.evalAfter)?record.evalAfter*100:before-loss;
+ const pointsLost=Math.max(0,expectedPointsFromCp(before)-expectedPointsFromCp(after));
+ if(bestMatch&&pointsLost<=0.02)return {symbol:'★',label:'Лучший',color:'#35d878',kind:'best'};
+ if(pointsLost<=0.02)return {symbol:'!',label:'Замечательный',color:'#39b9ff',kind:'great'};
+ if(pointsLost<=0.05)return {symbol:'✓',label:'Хороший',color:'#63cf86',kind:'good'};
+ if(pointsLost<=0.10)return {symbol:'?!',label:'Неточность',color:'#f2cf45',kind:'inaccuracy'};
+ if(pointsLost<=0.20)return {symbol:'?',label:'Ошибка',color:'#ff9b43',kind:'mistake'};
+ return {symbol:'??',label:'Зевок',color:'#f05260',kind:'blunder'};
 }
 function scoreToCentipawns(result){return result.scoreType==='mate'?(result.score>0?30000-Math.abs(result.score): -30000+Math.abs(result.score)):result.score;}
 const moveAnalysisPromises=new WeakMap();
@@ -607,21 +617,35 @@ function analyzeMoveRecord(record){
 function updateQualityBadge(quality){
  if(!activeQualityBadge)return;
  const badge=activeQualityBadge;
- const canvas=document.createElement('canvas');canvas.width=512;canvas.height=150;
+ const canvas=document.createElement('canvas');canvas.width=160;canvas.height=160;
  const ctx=canvas.getContext('2d');
- ctx.fillStyle='rgba(10,16,29,.92)';ctx.strokeStyle=quality.color;ctx.lineWidth=7;
- ctx.beginPath();ctx.roundRect(8,8,496,134,30);ctx.fill();ctx.stroke();
- ctx.font='bold 76px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=quality.color;ctx.fillText(quality.symbol,90,76);
- ctx.font='bold 42px Arial';ctx.textAlign='left';ctx.fillStyle='#fff';ctx.fillText(quality.label,150,76);
+ const color=quality.color||'#8bd5ff';
+ // Авторский глянцевый 3D-шарик: объём, отражение света и мягкая тень.
+ ctx.clearRect(0,0,160,160);
+ ctx.shadowColor='rgba(0,0,0,.48)';ctx.shadowBlur=18;ctx.shadowOffsetY=9;
+ const sphere=ctx.createRadialGradient(49,39,5,80,82,72);
+ sphere.addColorStop(0,'#ffffff');sphere.addColorStop(.13,color);sphere.addColorStop(.62,color);sphere.addColorStop(1,'#17243a');
+ ctx.fillStyle=sphere;ctx.beginPath();ctx.arc(80,76,65,0,Math.PI*2);ctx.fill();
+ ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+ ctx.lineWidth=5;ctx.strokeStyle='rgba(255,255,255,.82)';ctx.beginPath();ctx.arc(80,76,63,0,Math.PI*2);ctx.stroke();
+ const shine=ctx.createRadialGradient(53,38,2,57,44,34);
+ shine.addColorStop(0,'rgba(255,255,255,.92)');shine.addColorStop(1,'rgba(255,255,255,0)');
+ ctx.fillStyle=shine;ctx.beginPath();ctx.ellipse(57,43,29,17,-.55,0,Math.PI*2);ctx.fill();
+ ctx.font=quality.symbol.length>1?'bold 42px Arial':'bold 66px Arial';
+ ctx.textAlign='center';ctx.textBaseline='middle';
+ ctx.lineWidth=5;ctx.strokeStyle='rgba(10,20,35,.48)';ctx.strokeText(quality.symbol,81,86);
+ ctx.fillStyle='#fff';ctx.fillText(quality.symbol,80,84);
  const texture=new THREE.CanvasTexture(canvas);texture.needsUpdate=true;
  if(badge.sprite.material.map)badge.sprite.material.map.dispose();
  badge.sprite.material.map=texture;badge.sprite.material.color.set(0xffffff);badge.sprite.material.needsUpdate=true;
+ badge.sprite.scale.set(.72,.72,1);
+ badge.sprite.userData.qualityLabel=quality.label;
  badge.expiresAt=performance.now()+5000;
 }
 function showMoveQualityBadge(mesh,record){
  if(activeQualityBadge){scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.map?.dispose();activeQualityBadge.sprite.material.dispose();}
  const material=new THREE.SpriteMaterial({transparent:true,depthTest:false});
- const sprite=new THREE.Sprite(material);sprite.scale.set(2.35,.69,1);scene.add(sprite);
+ const sprite=new THREE.Sprite(material);sprite.scale.set(.72,.72,1);scene.add(sprite);
  activeQualityBadge={sprite,mesh,record,expiresAt:performance.now()+12000};
  sprite.position.set(mesh.position.x,mesh.position.y+2.35,mesh.position.z);
  updateQualityBadge({symbol:'…',label:'Анализ хода',color:'#8bd5ff'});
