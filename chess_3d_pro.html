@@ -373,9 +373,9 @@ function evaluateFEN(fen){
    const timer=setTimeout(()=>{try{stockfishWorker.postMessage('stop');}catch(e){}finish(new Error('Stockfish timeout'));},14000);
    stockfishWorker.onmessage=e=>{
     const line=String(e.data||'');
-    const m=line.match(/\\bscore (cp|mate) (-?\\d+)/);
+    const m=line.match(/\bscore (cp|mate) (-?\d+)/);
     if(m){scoreType=m[1];score=Number(m[2]);}
-    if(line.startsWith('bestmove ')){bestMove=line.split(/\\s+/)[1];finish();}
+    if(line.startsWith('bestmove ')){bestMove=line.split(/\s+/)[1];finish();}
    };
    stockfishWorker.postMessage('position fen '+fen);
    // Ограничиваем время на позицию, чтобы длинные партии не зависали.
