@@ -559,14 +559,14 @@ function findHangingValuablePiece(record){
  return candidates[0]||null;
 }
 function isBrilliantSacrifice(record,bestMatch,loss){
- // Brilliancy may be a direct piece sacrifice OR a deliberate queen/rook en prise
- // when the opponent's capture permits a forced tactical/mating continuation.
- if(!record||loss>18||(!bestMatch&&loss>5))return false;
+ // A hanging queen is NOT enough: require Stockfish to confirm the played move
+ // as the top choice and near-zero evaluation loss. This avoids rewarding
+ // ordinary queen blunders while retaining sound decoys such as Legal Mate.
+ if(!record||!bestMatch||loss>5)return false;
  const hanging=findHangingValuablePiece(record);
  if(!hanging)return false;
- // Leaving the queen attacked is a classic decoy-sacrifice motif (e.g. Legal Mate).
  if(hanging.type==='Q')return true;
- // For other pieces require a genuine candidate from the played move.
+ // Minor/rook sacrifices still need the move's own sacrifice motif.
  return !!record.sacrificeCandidate&&['N','B','R'].includes(hanging.type);
 }
 function classifyMove(loss,bestMatch,record){
