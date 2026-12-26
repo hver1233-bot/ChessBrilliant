@@ -454,10 +454,12 @@ function evaluateFEN(fen){
  task.catch(()=>{if(evaluationCache.get(validFen)===task)evaluationCache.delete(validFen);});
  return task;
 }
-function classifyMove(loss,bestMatch){
+function classifyMove(loss,bestMatch,record){
+ // Бриллиант — осторожная эвристика: лучший ход с неочевидной жертвой фигуры.
+ if(bestMatch&&record?.sacrificeCandidate&&loss<=15)return {symbol:'💎',label:'Бриллиантовый ход',color:'#c6a5ff'};
  if(bestMatch&&loss<=18)return {symbol:'★',label:'Лучший ход',color:'#65e6a5'};
- if(loss<=18)return {symbol:'!!',label:'Отличный ход',color:'#5bd6ff'};
- if(loss<=45)return {symbol:'!',label:'Хороший ход',color:'#70df91'};
+ if(loss<=18)return {symbol:'!',label:'Замечательный ход',color:'#5bd6ff'};
+ if(loss<=45)return {symbol:'✓',label:'Хороший ход',color:'#70df91'};
  if(loss<=90)return {symbol:'?!',label:'Неточность',color:'#f5d35e'};
  if(loss<=180)return {symbol:'?',label:'Ошибка',color:'#ff9b45'};
  return {symbol:'??',label:'Зевок',color:'#ff5d68'};
@@ -473,7 +475,7 @@ function analyzeMoveRecord(record){
    const after=await evaluateFEN(record.fenAfter);
    const beforeCp=scoreToCentipawns(before),afterCp=-scoreToCentipawns(after);
    const loss=Math.max(0,beforeCp-afterCp);
-   const quality=classifyMove(loss,before.bestMove===record.uci);
+   const quality=classifyMove(loss,before.bestMove===record.uci,record);
    record.loss=loss;record.quality=quality;record.bestMove=before.bestMove;record.evalBefore=beforeCp/100;record.evalAfter=afterCp/100;
    if(activeQualityBadge&&activeQualityBadge.record===record)updateQualityBadge(quality);
    return record;
@@ -812,6 +814,8 @@ const attackerMesh = pieceMeshes[fromR][fromC];
 let victimR = move.r, victimC = move.c;
 if (move.enPassant) victimR = fromR;
 const capturedPiece = board[victimR][victimC];
+moveRecord.capturedPieceType=capturedPiece?.type||null;
+moveRecord.wasCapture=!!capturedPiece||!!move.enPassant;
 const victimMesh = pieceMeshes[victimR][victimC];
 board[fromR][fromC] = null;
 pieceMeshes[fromR][fromC] = null;
@@ -838,6 +842,7 @@ duration: 0.25
 });
 }
 board[move.r][move.c] = piece;
+moveRecord.sacrificeCandidate=piece.type!=='P'&&piece.type!=='K'&&!moveRecord.wasCapture&&isSquareAttacked(board,move.r,move.c,piece.color==='w'?'b':'w');
 pieceMeshes[move.r][move.c] = attackerMesh;
 if (piece.type === 'K') {
 castling[piece.color + 'K'] = false;
