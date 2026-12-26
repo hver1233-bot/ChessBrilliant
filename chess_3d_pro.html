@@ -287,59 +287,89 @@ hintGroup.add(mesh);
 function createPieceMesh(type, color) {
 const group = new THREE.Group();
 const mainMat = color === 'w' ? matWhitePiece : matBlackPiece;
-function addLathe(points, mat = mainMat) {
-const pts = points.map(([x, y]) => new THREE.Vector2(x, y));
-const geo = new THREE.LatheGeometry(pts, 28);
-const mesh = new THREE.Mesh(geo, mat);
-mesh.castShadow = true;
-mesh.receiveShadow = true;
-group.add(mesh);
-return mesh;
+const detailMat = matGoldTrim;
+const darkMat = new THREE.MeshStandardMaterial({color:color==='w'?0x756b5c:0x080d18,roughness:.38,metalness:.35});
+function addLathe(points, mat=mainMat, segments=40) {
+ const geo=new THREE.LatheGeometry(points.map(([x,y])=>new THREE.Vector2(x,y)),segments);
+ geo.computeVertexNormals();
+ const mesh=new THREE.Mesh(geo,mat);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;
 }
-addLathe([[0, 0], [0.38, 0], [0.38, 0.08], [0.32, 0.14], [0.34, 0.18], [0.22, 0.25]]);
-addLathe([[0.21, 0.24], [0.25, 0.27], [0.21, 0.30]], matGoldTrim);
-if (type === 'P') {
-addLathe([[0.21, 0.29], [0.16, 0.55], [0.13, 0.72], [0.22, 0.76], [0.14, 0.81], [0.21, 0.94], [0.17, 1.06], [0.08, 1.13], [0, 1.15]]);
-} else if (type === 'R') {
-addLathe([[0.22, 0.29], [0.18, 0.85], [0.28, 0.92], [0.28, 1.15], [0.19, 1.15], [0.19, 1.05], [0, 1.05]]);
-for (let i = 0; i < 6; i++) {
-const ang = (i / 6) * Math.PI * 2;
-const bMesh = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.09), mainMat);
-bMesh.position.set(Math.cos(ang) * 0.23, 1.18, Math.sin(ang) * 0.23);
-bMesh.rotation.y = -ang;
-bMesh.castShadow = true;
-group.add(bMesh);
+function sphere(x,y,z,rx,ry,rz,mat=mainMat,detail=24){
+ const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,detail,Math.max(12,Math.floor(detail*.7))),mat);
+ mesh.position.set(x,y,z);mesh.scale.set(rx,ry,rz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;
 }
-} else if (type === 'N') {
-addLathe([[0.22, 0.29], [0.20, 0.55], [0.16, 0.65]]);
-const shape = new THREE.Shape();
-shape.moveTo(-0.14, 0.55); shape.lineTo(0.15, 0.55); shape.lineTo(0.18, 0.85);
-shape.lineTo(0.28, 1.02); shape.lineTo(0.22, 1.14); shape.lineTo(0.05, 1.24);
-shape.lineTo(0.02, 1.34); shape.lineTo(-0.06, 1.24); shape.lineTo(-0.18, 1.05);
-shape.lineTo(-0.19, 0.75); shape.closePath();
-const headGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.18, bevelEnabled: true, bevelSegments: 3, steps: 1, bevelSize: 0.04, bevelThickness: 0.04 });
-headGeo.translate(0, 0, -0.09);
-const headMesh = new THREE.Mesh(headGeo, mainMat);
-headMesh.rotation.y = color === 'w' ? Math.PI / 2 : -Math.PI / 2;
-headMesh.castShadow = true;
-headMesh.receiveShadow = true;
-group.add(headMesh);
-} else if (type === 'B') {
-addLathe([[0.22, 0.29], [0.15, 0.90], [0.24, 0.95], [0.15, 1.01], [0.22, 1.18], [0.14, 1.35], [0.04, 1.42], [0.06, 1.47], [0, 1.50]]);
-} else if (type === 'Q') {
-addLathe([[0.24, 0.29], [0.16, 1.05], [0.26, 1.12], [0.17, 1.18], [0.26, 1.42], [0.12, 1.44], [0.09, 1.53], [0, 1.56]]);
-const orb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 16), matGoldTrim);
-orb.position.y = 1.60;
-group.add(orb);
-} else if (type === 'K') {
-addLathe([[0.25, 0.29], [0.17, 1.15], [0.28, 1.22], [0.18, 1.28], [0.25, 1.50], [0.08, 1.54], [0, 1.56]]);
-const vBar = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.26, 0.06), matGoldTrim);
-vBar.position.y = 1.68;
-const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.06, 0.06), matGoldTrim);
-hBar.position.y = 1.70;
-group.add(vBar, hBar);
+function torus(y,r,tube=.025,mat=detailMat){
+ const mesh=new THREE.Mesh(new THREE.TorusGeometry(r,tube,10,40),mat);
+ mesh.rotation.x=Math.PI/2;mesh.position.y=y;mesh.castShadow=true;group.add(mesh);return mesh;
 }
-group.userData = { type, color };
+function box(x,y,z,sx,sy,sz,mat=mainMat,rx=0,ry=0,rz=0){
+ const mesh=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),mat);
+ mesh.position.set(x,y,z);mesh.rotation.set(rx,ry,rz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;
+}
+// Общая тяжёлая ступенчатая подставка с металлическими ободками.
+addLathe([[0,0],[.31,0],[.39,.035],[.40,.085],[.36,.12],[.34,.16],[.29,.19],[.27,.23],[.25,.25]]);
+torus(.055,.386,.018);torus(.145,.345,.018);torus(.225,.267,.014);
+addLathe([[.22,.245],[.235,.27],[.205,.30]],detailMat);
+if(type==='P'){
+ addLathe([[.19,.29],[.205,.38],[.16,.46],[.125,.63],[.15,.70],[.205,.73],[.21,.77],[.17,.80]]);
+ torus(.43,.17,.018);
+ sphere(0,.91,0,.205,.205,.205,mainMat,32);
+ sphere(0,.965,.16,.025,.025,.018,detailMat,12);
+} else if(type==='R'){
+ addLathe([[.19,.29],[.22,.42],[.205,.92],[.24,1.00],[.30,1.035],[.30,1.10],[.24,1.13],[.24,1.17],[.31,1.20],[.31,1.27],[.23,1.27],[.23,1.20],[0,1.20]]);
+ torus(.48,.213,.018);torus(.99,.25,.022);
+ // Зубцы башни с чередующимися прорезями.
+ for(let i=0;i<8;i++){
+  const a=i*Math.PI/4;
+  const crenel=box(Math.cos(a)*.255,1.315,Math.sin(a)*.255,.115,.16,.115,mainMat);
+  crenel.rotation.y=-a;
+ }
+} else if(type==='N'){
+ addLathe([[.19,.29],[.22,.43],[.17,.59],[.13,.70],[.17,.78]]);
+ torus(.48,.205,.018);
+ // Объёмная голова коня, вытянутая вперёд, с ушами и гривой.
+ const shape=new THREE.Shape();
+ shape.moveTo(-.17,.58);shape.quadraticCurveTo(-.22,.83,-.12,1.02);
+ shape.lineTo(-.18,1.23);shape.lineTo(-.08,1.17);
+ shape.quadraticCurveTo(.02,1.34,.14,1.25);
+ shape.quadraticCurveTo(.30,1.17,.25,1.02);
+ shape.lineTo(.38,.91);shape.lineTo(.25,.88);
+ shape.quadraticCurveTo(.22,.72,.10,.62);shape.closePath();
+ const headGeo=new THREE.ExtrudeGeometry(shape,{depth:.24,bevelEnabled:true,bevelSegments:3,steps:1,bevelSize:.045,bevelThickness:.045});
+ headGeo.translate(0,0,-.12);headGeo.computeVertexNormals();
+ const head=new THREE.Mesh(headGeo,mainMat);
+ head.rotation.y=color==='w'?Math.PI/2:-Math.PI/2;head.castShadow=true;head.receiveShadow=true;group.add(head);
+ // Грива, глаз и ноздря.
+ for(let i=0;i<4;i++)sphere(-.105,.78+i*.105,0,.075,.045,.145,detailMat,16);
+ sphere(.115,1.08,color==='w'?.145:-.145,.035,.035,.025,darkMat,16);
+ sphere(.31,.91,color==='w'?.145:-.145,.025,.022,.025,detailMat,12);
+} else if(type==='B'){
+ addLathe([[.19,.29],[.22,.43],[.15,.76],[.19,.84],[.235,.90],[.17,.96],[.22,1.12],[.17,1.30],[.10,1.43],[.045,1.49],[0,1.52]]);
+ torus(.48,.205,.018);torus(.91,.215,.018);
+ sphere(0,1.42,0,.105,.12,.105,mainMat,24);
+ // Характерный разрез митры.
+ const slit=box(0,1.20,.174,.035,.27,.018,darkMat,0,0,-.48);
+ sphere(0,1.57,0,.045,.055,.045,detailMat,16);
+} else if(type==='Q'){
+ addLathe([[.19,.29],[.23,.43],[.16,.88],[.19,1.02],[.26,1.09],[.18,1.16],[.25,1.38],[.19,1.45],[.13,1.49],[.12,1.55]]);
+ torus(.48,.215,.018);torus(1.10,.245,.022);torus(1.48,.15,.018);
+ // Корона с шестью декоративными вершинами и жемчужинами.
+ torus(1.56,.16,.025,detailMat);
+ for(let i=0;i<8;i++){
+  const a=i*Math.PI/4,x=Math.cos(a)*.16,z=Math.sin(a)*.16;
+  sphere(x,1.68,z,.045,.095,.045,detailMat,16);
+  sphere(x*1.12,1.77,z*1.12,.035,.035,.035,mainMat,12);
+ }
+ sphere(0,1.64,0,.075,.075,.075,detailMat,20);
+} else if(type==='K'){
+ addLathe([[.20,.29],[.24,.44],[.17,.96],[.20,1.10],[.28,1.17],[.19,1.24],[.27,1.46],[.20,1.52],[.12,1.57],[.11,1.62]]);
+ torus(.49,.22,.02);torus(1.18,.265,.022);torus(1.56,.13,.02);
+ // Отдельный рельефный крест на вершине короля.
+ box(0,1.77,0,.105,.36,.105,detailMat);
+ box(0,1.82,0,.30,.095,.105,detailMat);
+ sphere(0,1.60,0,.105,.08,.105,detailMat,20);
+}
+group.userData={type,color};
 return group;
 }
 // Состояние игры и история ходов
