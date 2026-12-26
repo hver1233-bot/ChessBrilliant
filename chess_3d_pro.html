@@ -18,6 +18,7 @@ button:active{background:rgba(255,255,255,.28);transform:scale(.95)}
 button:disabled{opacity:.4;pointer-events:none}
 #ui-bottom{position:absolute;bottom:12px;left:0;right:0;text-align:center;font-size:12px;color:rgba(255,255,255,.65);pointer-events:none;z-index:10;text-shadow:0 1px 4px #000}
 #modal{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:center;justify-content:center;z-index:20;backdrop-filter:blur(5px)}
+#modal .modal-card{max-height:88vh;overflow:auto}#modal .modal-card.analysis-wide{width:min(94%,760px);max-width:760px;text-align:left}#modal .modal-card.analysis-wide h2{text-align:center}#analysis-results{max-height:55vh;overflow:auto;text-align:left;font-size:12px;color:#dbe4f3;line-height:1.55}#analysis-results .analysis-summary{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 14px}#analysis-results .analysis-stat{background:#101827;border:1px solid #334155;border-radius:10px;padding:8px 12px;flex:1;min-width:110px}#analysis-results .analysis-move{display:grid;grid-template-columns:42px 1fr 70px;gap:8px;padding:6px 4px;border-bottom:1px solid #ffffff18}#analysis-results .analysis-move strong{color:#fff}#analysis-results .analysis-muted{color:#94a3b8}
 .modal-card{background:#1a2030;border:1px solid rgba(255,255,255,.18);border-radius:16px;padding:20px;text-align:center;width:85%;max-width:320px}
 .modal-card h2{margin-bottom:8px;font-size:19px}
 .modal-card p{margin-bottom:14px;font-size:14px;color:#b0b8c8}
@@ -39,7 +40,7 @@ button:disabled{opacity:.4;pointer-events:none}
   <div class="controls">
    <button id="btn-undo" disabled>↩ Отмена</button>
    <button id="btn-cam">🎥 Ракурс</button>
-   <button id="btn-reset">🔄 Заново</button>
+   <button id="btn-reset">🔄 Заново</button><button id="btn-analysis">📊 Анализ</button>
   </div>
  </div>
  <div class="top-row"><div class="controls">
@@ -57,7 +58,7 @@ button:disabled{opacity:.4;pointer-events:none}
 <div id="webgl-container"></div>
 <div id="ui-bottom">Зажмите фигуру и перетащите на клетку • Вращайте камеру за пустое место</div>
 <div id="modal"><div class="modal-card">
- <h2 id="modal-title">Превращение пешки</h2><p id="modal-desc">Выберите фигуру:</p>
+ <h2 id="modal-title">Превращение пешки</h2><p id="modal-desc">Выберите фигуру:</p><div id="analysis-results" style="display:none"></div>
  <div id="modal-actions" class="promo-btns"></div>
 </div></div>
 <script src="/socket.io/socket.io.js"></script>
@@ -70,6 +71,7 @@ const modal=document.getElementById('modal');
 const modalTitle=document.getElementById('modal-title');
 const modalDesc=document.getElementById('modal-desc');
 const modalActions=document.getElementById('modal-actions');
+const analysisResults=document.getElementById('analysis-results');
 const btnUndo=document.getElementById('btn-undo');
 
 const onlinePanel=document.getElementById('online-panel');
@@ -81,9 +83,14 @@ function onlineState(){return {board:cloneBoard(board),turn,castling:{...castlin
 function updateOnlineBadge(text){onlineBadge.style.display=onlineMode?'flex':'none';onlineBadge.textContent=text;}
 function applyOnlineState(state){
  if(!state||!Array.isArray(state.board)||state.board.length!==8)return;
+ const oldBoard=cloneBoard(board),oldTurn=turn,oldCastling={...castling},oldEp=enPassant?{...enPassant}:null,oldLast=lastMove?{...lastMove}:null;
+ const incomingLast=state.lastMove?{...state.lastMove}:null;
+ const newRemoteMove=incomingLast&&(!oldLast||incomingLast.fromR!==oldLast.fromR||incomingLast.fromC!==oldLast.fromC||incomingLast.toR!==oldLast.toR||incomingLast.toC!==oldLast.toC)&&oldBoard[incomingLast.fromR]?.[incomingLast.fromC];
+ const remoteRecord=newRemoteMove?{fenBefore:boardToFEN(oldBoard,oldTurn,oldCastling,oldEp,gameRecords.length),color:oldBoard[incomingLast.fromR][incomingLast.fromC].color,pieceType:oldBoard[incomingLast.fromR][incomingLast.fromC].type,fromR:incomingLast.fromR,fromC:incomingLast.fromC,toR:incomingLast.toR,toC:incomingLast.toC}:null;
  board=state.board.map(row=>row.map(p=>p?{...p}:null)); turn=state.turn;
  castling={...state.castling}; enPassant=state.enPassant?{...state.enPassant}:null;
  lastMove=state.lastMove?{...state.lastMove}:null; gameOver=!!state.gameOver;
+ if(remoteRecord){remoteRecord.fenAfter=boardToFEN(board,turn,castling,enPassant,gameRecords.length+1);remoteRecord.uci=squareName(remoteRecord.fromR,remoteRecord.fromC)+squareName(remoteRecord.toR,remoteRecord.toC);gameRecords.push(remoteRecord);}
  activeAnims=[]; draggingPiece=null; clearHints(); modal.style.display='none';
  rebuildMeshesFromBoard(); refreshBoardColors();
  if(!gameOver&&!hasAnyLegalMoves(board,turn,castling,enPassant))gameOver=true;
@@ -316,6 +323,10 @@ let enPassant = null;
 let gameOver = false;
 let lastMove = null;
 let moveHistory = [];
+let gameRecords = [];
+let activeQualityBadge = null;
+let stockfishWorker = null, stockfishReadyPromise = null, stockfishQueue = Promise.resolve();
+let activeEngineJob = null;
 // Уровни ИИ: 0 = 2 Игрока, 1 = Лёгкий, 2 = Средний, 3 = Сложный
 const AI_MODES = ['2 Игрока', 'ИИ: Лёгкий', 'ИИ: Средний', 'ИИ: Сложный'];
 let aiLevel = 2;
@@ -325,6 +336,107 @@ let activeAnims = [];
 let debrisParticles = [];
 function cloneBoard(b) {
 return b.map(row => row.map(cell => cell ? { ...cell } : null));
+}
+function squareName(r,c){return String.fromCharCode(97+c)+(8-r);}
+function boardToFEN(b,side,castleState,epTarget,ply=gameRecords.length){
+ const rows=b.map(row=>{let out='',empty=0;for(const p of row){if(!p){empty++;continue;}if(empty){out+=empty;empty=0;}out+=p.color==='w'?p.type:p.type.toLowerCase();}if(empty)out+=empty;return out;}).join('/');
+ const rights=(castleState.wK?'K':'')+(castleState.wQ?'Q':'')+(castleState.bK?'k':'')+(castleState.bQ?'q':'')||'-';
+ const ep=epTarget?squareName(epTarget.r,epTarget.c):'-';
+ return rows+' '+side+' '+rights+' '+ep+' 0 '+(Math.floor(ply/2)+1);
+}
+function ensureStockfish(){
+ if(stockfishReadyPromise)return stockfishReadyPromise;
+ stockfishReadyPromise=new Promise((resolve,reject)=>{
+  try{
+   stockfishWorker=new Worker('https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/stockfish-19-lite-single.js');
+   const fail=()=>{stockfishReadyPromise=null;try{stockfishWorker.terminate();}catch(e){}stockfishWorker=null;reject(new Error('Не удалось загрузить Stockfish'));};
+   const timer=setTimeout(fail,18000);
+   stockfishWorker.onerror=fail;
+   stockfishWorker.onmessage=e=>{
+    const line=String(e.data||'');
+    if(line.includes('uciok'))stockfishWorker.postMessage('isready');
+    if(line.includes('readyok')){clearTimeout(timer);stockfishWorker.onmessage=null;resolve();}
+   };
+   stockfishWorker.postMessage('uci');
+  }catch(e){stockfishReadyPromise=null;reject(e);}
+ });
+ return stockfishReadyPromise;
+}
+function evaluateFEN(fen,depth=8){
+ const run=async()=>{
+  await ensureStockfish();
+  return new Promise((resolve,reject)=>{
+   let score=0,scoreType='cp',bestMove=null,finished=false;
+   const finish=(error)=>{if(finished)return;finished=true;clearTimeout(timer);stockfishWorker.onmessage=null;if(error)reject(error);else resolve({score,scoreType,bestMove});};
+   const timer=setTimeout(()=>{try{stockfishWorker.postMessage('stop');}catch(e){}finish(new Error('Stockfish timeout'));},14000);
+   stockfishWorker.onmessage=e=>{
+    const line=String(e.data||'');
+    const m=line.match(/\bscore (cp|mate) (-?\d+)/);
+    if(m){scoreType=m[1];score=Number(m[2]);}
+    if(line.startsWith('bestmove ')){bestMove=line.split(/\s+/)[1];finish();}
+   };
+   stockfishWorker.postMessage('position fen '+fen);
+   stockfishWorker.postMessage('go depth '+depth);
+  });
+ };
+ const task=stockfishQueue.then(run,run);
+ stockfishQueue=task.catch(()=>{});
+ return task;
+}
+function classifyMove(loss,bestMatch){
+ if(bestMatch&&loss<=18)return {symbol:'★',label:'Лучший ход',color:'#65e6a5'};
+ if(loss<=18)return {symbol:'!!',label:'Отличный ход',color:'#5bd6ff'};
+ if(loss<=45)return {symbol:'!',label:'Хороший ход',color:'#70df91'};
+ if(loss<=90)return {symbol:'?!',label:'Неточность',color:'#f5d35e'};
+ if(loss<=180)return {symbol:'?',label:'Ошибка',color:'#ff9b45'};
+ return {symbol:'??',label:'Зевок',color:'#ff5d68'};
+}
+function scoreToCentipawns(result){return result.scoreType==='mate'?(result.score>0?30000-Math.abs(result.score): -30000+Math.abs(result.score)):result.score;}
+async function analyzeMoveRecord(record){
+ try{
+  const before=await evaluateFEN(record.fenBefore,8);
+  const after=await evaluateFEN(record.fenAfter,8);
+  const beforeCp=scoreToCentipawns(before),afterCp=-scoreToCentipawns(after);
+  const loss=Math.max(0,beforeCp-afterCp);
+  const quality=classifyMove(loss,before.bestMove===record.uci);
+  record.loss=loss;record.quality=quality;record.bestMove=before.bestMove;record.evalBefore=beforeCp/100;record.evalAfter=afterCp/100;
+  if(activeQualityBadge&&activeQualityBadge.record===record)updateQualityBadge(quality);
+  return record;
+ }catch(error){
+  record.analysisError=true;
+  if(activeQualityBadge&&activeQualityBadge.record===record)updateQualityBadge({symbol:'?',label:'Анализ недоступен',color:'#94a3b8'});
+  return record;
+ }
+}
+function updateQualityBadge(quality){
+ if(!activeQualityBadge)return;
+ const badge=activeQualityBadge;
+ const canvas=document.createElement('canvas');canvas.width=512;canvas.height=150;
+ const ctx=canvas.getContext('2d');
+ ctx.fillStyle='rgba(10,16,29,.92)';ctx.strokeStyle=quality.color;ctx.lineWidth=7;
+ ctx.beginPath();ctx.roundRect(8,8,496,134,30);ctx.fill();ctx.stroke();
+ ctx.font='bold 76px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=quality.color;ctx.fillText(quality.symbol,90,76);
+ ctx.font='bold 42px Arial';ctx.textAlign='left';ctx.fillStyle='#fff';ctx.fillText(quality.label,150,76);
+ const texture=new THREE.CanvasTexture(canvas);texture.needsUpdate=true;
+ if(badge.sprite.material.map)badge.sprite.material.map.dispose();
+ badge.sprite.material.map=texture;badge.sprite.material.color.set(0xffffff);badge.sprite.material.needsUpdate=true;
+ badge.expiresAt=performance.now()+5000;
+}
+function showMoveQualityBadge(mesh,record){
+ if(activeQualityBadge){scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.map?.dispose();activeQualityBadge.sprite.material.dispose();}
+ const material=new THREE.SpriteMaterial({transparent:true,depthTest:false});
+ const sprite=new THREE.Sprite(material);sprite.scale.set(2.35,.69,1);scene.add(sprite);
+ activeQualityBadge={sprite,mesh,record,expiresAt:performance.now()+12000};
+ sprite.position.set(mesh.position.x,mesh.position.y+2.35,mesh.position.z);
+ updateQualityBadge({symbol:'…',label:'Анализ хода',color:'#8bd5ff'});
+ activeQualityBadge.expiresAt=performance.now()+12000;
+}
+function recordCompletedMove(record,mesh){
+ record.fenAfter=boardToFEN(board,turn===record.color?'b':'w',castling,enPassant,gameRecords.length+1);
+ record.uci=squareName(record.fromR,record.fromC)+squareName(record.toR,record.toC)+(record.promotion||'');
+ gameRecords.push(record);
+ showMoveQualityBadge(mesh,record);
+ analyzeMoveRecord(record);
 }
 function rebuildMeshesFromBoard() {
 for (let r = 0; r < 8; r++) {
@@ -345,6 +457,7 @@ pieceMeshes[r][c] = m;
 function saveSnapshot() {
 moveHistory.push({
 board: cloneBoard(board),
+gameRecordsLength: gameRecords.length,
 turn,
 castling: { ...castling },
 enPassant: enPassant ? { ...enPassant } : null,
@@ -355,6 +468,8 @@ btnUndo.disabled = moveHistory.length === 0;
 function undoMove() {
 if (moveHistory.length === 0 || activeAnims.length > 0) return;
 let snap = moveHistory.pop();
+gameRecords.length=snap.gameRecordsLength??gameRecords.length;
+if(activeQualityBadge){scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.dispose();activeQualityBadge=null;}
 if (aiLevel > 0 && turn === 'w' && moveHistory.length > 0 && snap.turn === 'b') {
 snap = moveHistory.pop();
 }
@@ -374,6 +489,8 @@ btnUndo.disabled = moveHistory.length === 0;
 playSound('drop');
 }
 function initGame() {
+gameRecords=[];
+if(activeQualityBadge){scene.remove(activeQualityBadge.sprite);activeQualityBadge.sprite.material.map?.dispose();activeQualityBadge.sprite.material.dispose();activeQualityBadge=null;}
 activeAnims = [];
 debrisParticles.forEach(p => scene.remove(p.mesh));
 debrisParticles = [];
@@ -607,8 +724,9 @@ life: 1.0
 }
 // Выполнение хода
 function performMove(fromR, fromC, move, isDraggedDrop = false) {
-saveSnapshot();
 const piece = board[fromR][fromC];
+const moveRecord={fenBefore:boardToFEN(board,turn,castling,enPassant,gameRecords.length),color:piece.color,pieceType:piece.type,fromR,fromC,toR:move.r,toC:move.c};
+saveSnapshot();
 const attackerMesh = pieceMeshes[fromR][fromC];
 let victimR = move.r, victimC = move.c;
 if (move.enPassant) victimR = fromR;
@@ -658,16 +776,18 @@ enPassant = move.doublePawn ? { r: (fromR + move.r) / 2, c: fromC } : null;
 lastMove = { fromR, fromC, toR: move.r, toC: move.c };
 refreshBoardColors();
 const targetPos = new THREE.Vector3(move.c - 3.5, 0.01, move.r - 3.5);
+const finishRecordedMove=()=>{recordCompletedMove(moveRecord,attackerMesh);nextTurn();};
 const finalize = () => {
 if (piece.type === 'P' && (move.r === 0 || move.r === 7)) {
 if (aiLevel > 0 && piece.color === 'b') {
 promotePiece(move.r, move.c, 'Q');
-nextTurn();
+moveRecord.promotion='q';
+finishRecordedMove();
 } else {
-openPromotionModal(move.r, move.c);
+openPromotionModal(move.r, move.c, ()=>{moveRecord.promotion='q';finishRecordedMove();});
 }
 } else {
-nextTurn();
+finishRecordedMove();
 }
 };
 if (capturedPiece && victimMesh) {
@@ -709,7 +829,7 @@ newMesh.position.set(c - 3.5, 0.01, r - 3.5);
 scene.add(newMesh);
 pieceMeshes[r][c] = newMesh;
 }
-function openPromotionModal(r, c) {
+function openPromotionModal(r, c, onDone) {
 modalTitle.textContent = 'Превращение пешки';
 modalDesc.textContent = 'Выберите новую фигуру:';
 modalActions.innerHTML = '';
@@ -725,7 +845,7 @@ btn.textContent = item.icon;
 btn.onclick = () => {
 promotePiece(r, c, item.type);
 modal.style.display = 'none';
-nextTurn();
+if(onDone)onDone();else nextTurn();
 };
 modalActions.appendChild(btn);
 });
@@ -742,6 +862,7 @@ broadcastOnlineState();
 modalTitle.textContent = check ? 'Шах и мат!' : 'Ничья!';
 modalDesc.textContent = check ? `Победили ${winner}.` : 'На доске пат.';
 modalActions.innerHTML = '';
+const analysisBtn=document.createElement('button');analysisBtn.textContent='📊 Анализ партии';analysisBtn.onclick=showGameAnalysis;modalActions.appendChild(analysisBtn);
 const replayBtn = document.createElement('button'); replayBtn.textContent = 'Играть снова'; replayBtn.onclick = initGame; modalActions.appendChild(replayBtn);
 modal.style.display = 'flex';
 return;
@@ -752,6 +873,30 @@ if (!onlineMode && aiLevel > 0 && turn === 'b' && !gameOver) {
 setTimeout(runAI, 320);
 }
 }
+async function showGameAnalysis(){
+ modalTitle.textContent='Анализ партии';modalDesc.textContent='Stockfish разбирает каждый ход. Не закрывай окно во время анализа.';analysisResults.style.display='block';analysisResults.innerHTML='<div class="analysis-muted">Подготавливаем движок Stockfish…</div>';modalActions.innerHTML='';
+ const closeBtn=document.createElement('button');closeBtn.textContent='Закрыть';closeBtn.onclick=()=>{modal.style.display='none';};modalActions.appendChild(closeBtn);
+ modal.querySelector('.modal-card').classList.add('analysis-wide');modal.style.display='flex';
+ if(!gameRecords.length){analysisResults.innerHTML='<p>В этой партии пока нет записанных ходов.</p>';return;}
+ try{
+  await ensureStockfish();
+  const analyzed=[];
+  for(let i=0;i<gameRecords.length;i++){
+   const rec=gameRecords[i];
+   if(!rec.quality)await analyzeMoveRecord(rec);
+   analyzed.push(rec);
+   const completed=analyzed.length,total=gameRecords.length;
+   analysisResults.innerHTML='<div class="analysis-muted">Анализ ходов: '+completed+' / '+total+'</div>';
+  }
+  const byColor={w:[],b:[]};
+  analyzed.forEach((rec,i)=>{(byColor[rec.color]||byColor.w).push(rec);});
+  const accuracy=list=>list.length?Math.round(list.reduce((sum,m)=>sum+(m.analysisError?50:Math.max(0,100-(m.loss||0)*.28)),0)/list.length):0;
+  const whiteAcc=accuracy(byColor.w),blackAcc=accuracy(byColor.b);
+  const rows=analyzed.map((m,i)=>'<div class="analysis-move"><strong>'+(i+1)+'. '+(m.color==='w'?'♙':'♟')+'</strong><span>'+squareName(m.fromR,m.fromC)+' → '+squareName(m.toR,m.toC)+' <span style="color:'+(m.quality?.color||'#94a3b8')+'">'+(m.quality?.symbol||'…')+' '+(m.quality?.label||'Нет данных')+'</span></span><span class="analysis-muted">'+(m.loss==null?'—':(m.loss/100).toFixed(2))+' п.</span></div>').join('');
+  analysisResults.innerHTML='<div class="analysis-summary"><div class="analysis-stat"><b>Белые</b><br>'+whiteAcc+'% точность</div><div class="analysis-stat"><b>Чёрные</b><br>'+blackAcc+'% точность</div><div class="analysis-stat"><b>Ходов</b><br>'+analyzed.length+'</div></div><div class="analysis-muted">Оценка точности приблизительная и зависит от глубины поиска (Stockfish Lite, depth 8).</div>'+rows;
+ }catch(error){analysisResults.innerHTML='<p>Не удалось запустить Stockfish. Проверь подключение к интернету и обнови страницу.</p>';}
+}
+document.getElementById('btn-analysis').onclick=showGameAnalysis;
 // Умный ИИ (Минимакс + Альфа-бета отсечение)
 const weights = { P: 100, N: 320, B: 330, R: 500, Q: 900, K: 20000 };
 const pstPawn = [
@@ -1002,6 +1147,11 @@ requestAnimationFrame(animate);
 const dt = Math.min(0.05, (now - prevTime) / 1000);
 prevTime = now;
 if (shakeIntensity > 0) shakeIntensity = Math.max(0, shakeIntensity - dt * 1.4);
+if(activeQualityBadge){
+ const b=activeQualityBadge;
+ if(b.mesh){b.sprite.position.set(b.mesh.position.x,b.mesh.position.y+2.35,b.mesh.position.z);}
+ if(now>b.expiresAt){scene.remove(b.sprite);b.sprite.material.map?.dispose();b.sprite.material.dispose();activeQualityBadge=null;}
+}
 updateCameraPosition();
 for (let i = activeAnims.length - 1; i >= 0; i--) {
 const a = activeAnims[i];
