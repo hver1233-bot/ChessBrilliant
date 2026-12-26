@@ -687,7 +687,7 @@ function showMoveQualityBadge(mesh,record){
  const bookSprite=isTheoreticalBookMove(gameRecords)?makeBookBadgeSprite():null;
  if(bookSprite)scene.add(bookSprite);
  activeQualityBadge={sprite,bookSprite,mesh,record,expiresAt:performance.now()+12000};
- sprite.position.set(mesh.position.x-(bookSprite?.35:0),mesh.position.y+2.35,mesh.position.z);
+ sprite.position.set(mesh.position.x-((bookSprite?0.35:0):0),mesh.position.y+2.35,mesh.position.z);
  if(bookSprite)bookSprite.position.set(mesh.position.x+.42,mesh.position.y+2.35,mesh.position.z);
  updateQualityBadge({symbol:'…',label:'Анализ хода',color:'#8bd5ff'});
  activeQualityBadge.expiresAt=performance.now()+12000;
@@ -1437,7 +1437,7 @@ if (shakeIntensity > 0) shakeIntensity = Math.max(0, shakeIntensity - dt * 1.4);
 if(activeQualityBadge){
  const b=activeQualityBadge;
  if(b.mesh){
-  b.sprite.position.set(b.mesh.position.x-(b.bookSprite?.35:0),b.mesh.position.y+2.35,b.mesh.position.z);
+  b.sprite.position.set(b.mesh.position.x-(b.(bookSprite?0.35:0):0),b.mesh.position.y+2.35,b.mesh.position.z);
   if(b.bookSprite)b.bookSprite.position.set(b.mesh.position.x+.42,b.mesh.position.y+2.35,b.mesh.position.z);
  }
  if(now>b.expiresAt){
