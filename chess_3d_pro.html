@@ -342,27 +342,62 @@ function boardToFEN(b,side,castleState,epTarget,ply=gameRecords.length){
  const ep=epTarget?squareName(epTarget.r,epTarget.c):'-';
  return rows+' '+side+' '+rights+' '+ep+' 0 '+(Math.floor(ply/2)+1);
 }
+function resetStockfishWorker(worker,error){
+ if(worker&&stockfishWorker!==worker)return;
+ const old=worker||stockfishWorker;
+ stockfishWorker=null;
+ stockfishReadyPromise=null;
+ if(old){
+  try{old.onmessage=null;}catch(e){}
+  try{old.onerror=null;}catch(e){}
+  try{old.terminate();}catch(e){}
+ }
+ console.warn('Stockfish Worker перезапущен:',error||'ошибка движка');
+}
+function validateAnalysisFEN(fen){
+ if(typeof fen!=='string')throw new Error('FEN отсутствует');
+ const parts=fen.trim().split(/\\s+/);
+ if(parts.length!==6)throw new Error('Некорректный FEN: должно быть 6 полей');
+ const rows=parts[0].split('/');
+ if(rows.length!==8)throw new Error('Некорректный FEN: должно быть 8 рядов');
+ for(const row of rows){
+  let count=0;
+  for(const ch of row){
+   if(/[1-8]/.test(ch))count+=Number(ch);
+   else if(/[prnbqkPRNBQK]/.test(ch))count++;
+   else throw new Error('Некорректный символ в FEN');
+  }
+  if(count!==8)throw new Error('Некорректный FEN: ряд не содержит 8 клеток');
+ }
+ if(parts[1]!=='w'&&parts[1]!=='b')throw new Error('Некорректная сторона хода в FEN');
+ if(!/^(-|K?Q?k?q?)$/.test(parts[2]))throw new Error('Некорректные права рокировки в FEN');
+ if(parts[3]!=='-'&&!/^[a-h][36]$/.test(parts[3]))throw new Error('Некорректное поле en passant в FEN');
+ if(!/^\\d+$/.test(parts[4])||!/^\\d+$/.test(parts[5]))throw new Error('Некорректные счётчики FEN');
+ return parts.join(' ');
+}
 function ensureStockfish(){
  if(stockfishReadyPromise)return stockfishReadyPromise;
  stockfishReadyPromise=new Promise((resolve,reject)=>{
   let worker=null,settled=false;
-  const cleanup=()=>{clearTimeout(timer);};
-  const fail=(error)=>{
+  const cleanup=()=>clearTimeout(timer);
+  const fail=error=>{
    if(settled)return;settled=true;cleanup();
-   if(worker){try{worker.onmessage=null;}catch(e){}try{worker.onerror=null;}catch(e){}try{worker.terminate();}catch(e){}}
-   if(stockfishWorker===worker)stockfishWorker=null;
-   stockfishReadyPromise=null;
+   resetStockfishWorker(worker,error);
    reject(error||new Error('Не удалось загрузить Stockfish'));
   };
   const timer=setTimeout(()=>fail(new Error('Stockfish не запустился за 60 секунд')),60000);
   try{
    worker=new Worker('/stockfish-19-lite-single.js');
    stockfishWorker=worker;
-   worker.onerror=e=>fail(new Error(e.message||'Ошибка Worker Stockfish'));
+   worker.onerror=e=>fail(new Error(e.message||'Внутренняя ошибка Stockfish Worker'));
    worker.onmessage=e=>{
     const line=String(e.data||'');
     if(line.includes('uciok'))worker.postMessage('isready');
-    if(line.includes('readyok')&&!settled){settled=true;cleanup();try{if(worker)worker.onmessage=null;}catch(e){}resolve();}
+    if(line.includes('readyok')&&!settled){
+     settled=true;cleanup();
+     worker.onerror=null;
+     resolve();
+    }
    };
    worker.postMessage('uci');
   }catch(e){fail(e);}
@@ -371,38 +406,52 @@ function ensureStockfish(){
 }
 const evaluationCache=new Map();
 function evaluateFEN(fen){
- if(evaluationCache.has(fen))return evaluationCache.get(fen);
+ let validFen;
+ try{validFen=validateAnalysisFEN(fen);}catch(error){return Promise.reject(error);}
+ if(evaluationCache.has(validFen))return evaluationCache.get(validFen);
  const run=async()=>{
   await ensureStockfish();
   const worker=stockfishWorker;
   if(!worker)throw new Error('Stockfish Worker недоступен');
   return new Promise((resolve,reject)=>{
    let score=0,scoreType='cp',bestMove=null,finished=false;
-   const finish=(error)=>{
+   const finish=error=>{
     if(finished)return;finished=true;clearTimeout(timer);
-    try{if(worker)worker.onmessage=null;}catch(e){}
+    if(worker.onerror===handleWorkerError)worker.onerror=null;
+    if(worker.onmessage===handleMessage)worker.onmessage=null;
     if(error)reject(error);else resolve({score,scoreType,bestMove});
+   };
+   const handleWorkerError=e=>{
+    const error=new Error(e&&e.message||'Stockfish аварийно завершился во время анализа');
+    resetStockfishWorker(worker,error);
+    finish(error);
+   };
+   const handleMessage=e=>{
+    const line=String(e.data||'');
+    const m=line.match(/\\bscore (cp|mate) (-?\\d+)/);
+    if(m){scoreType=m[1];score=Number(m[2]);}
+    if(line.startsWith('bestmove ')){
+     bestMove=line.split(/\\s+/)[1];
+     if(!bestMove||bestMove==='(none)'){finish(new Error('Stockfish не нашёл допустимый ход для позиции'));return;}
+     finish();
+    }
    };
    const timer=setTimeout(()=>{
     try{if(worker===stockfishWorker)worker.postMessage('stop');}catch(e){}
     finish(new Error('Stockfish timeout'));
    },12000);
-   worker.onmessage=e=>{
-    const line=String(e.data||'');
-    const m=line.match(/\bscore (cp|mate) (-?\d+)/);
-    if(m){scoreType=m[1];score=Number(m[2]);}
-    if(line.startsWith('bestmove ')){bestMove=line.split(/\s+/)[1];finish();}
-   };
+   worker.onerror=handleWorkerError;
+   worker.onmessage=handleMessage;
    try{
-    worker.postMessage('position fen '+fen);
+    worker.postMessage('position fen '+validFen);
     worker.postMessage('go movetime 250');
-   }catch(error){finish(error);}
+   }catch(error){resetStockfishWorker(worker,error);finish(error);}
   });
  };
  const task=stockfishQueue.then(run,run);
  stockfishQueue=task.catch(()=>{});
- evaluationCache.set(fen,task);
- task.catch(()=>{if(evaluationCache.get(fen)===task)evaluationCache.delete(fen);});
+ evaluationCache.set(validFen,task);
+ task.catch(()=>{if(evaluationCache.get(validFen)===task)evaluationCache.delete(validFen);});
  return task;
 }
 function classifyMove(loss,bestMatch){
