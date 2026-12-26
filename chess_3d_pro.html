@@ -349,7 +349,7 @@ function ensureStockfish(){
   const cleanup=()=>{clearTimeout(timer);};
   const fail=(error)=>{
    if(settled)return;settled=true;cleanup();
-   if(worker){worker.onmessage=null;worker.onerror=null;try{worker.terminate();}catch(e){}}
+   if(worker){try{worker.onmessage=null;}catch(e){}try{worker.onerror=null;}catch(e){}try{worker.terminate();}catch(e){}}
    if(stockfishWorker===worker)stockfishWorker=null;
    stockfishReadyPromise=null;
    reject(error||new Error('Не удалось загрузить Stockfish'));
@@ -362,7 +362,7 @@ function ensureStockfish(){
    worker.onmessage=e=>{
     const line=String(e.data||'');
     if(line.includes('uciok'))worker.postMessage('isready');
-    if(line.includes('readyok')&&!settled){settled=true;cleanup();worker.onmessage=null;resolve();}
+    if(line.includes('readyok')&&!settled){settled=true;cleanup();try{if(worker)worker.onmessage=null;}catch(e){}resolve();}
    };
    worker.postMessage('uci');
   }catch(e){fail(e);}
@@ -380,7 +380,7 @@ function evaluateFEN(fen){
    let score=0,scoreType='cp',bestMove=null,finished=false;
    const finish=(error)=>{
     if(finished)return;finished=true;clearTimeout(timer);
-    if(worker)worker.onmessage=null;
+    try{if(worker)worker.onmessage=null;}catch(e){}
     if(error)reject(error);else resolve({score,scoreType,bestMove});
    };
    const timer=setTimeout(()=>{
