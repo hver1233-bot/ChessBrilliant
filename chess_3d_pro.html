@@ -356,7 +356,7 @@ function resetStockfishWorker(worker,error){
 }
 function validateAnalysisFEN(fen){
  if(typeof fen!=='string')throw new Error('FEN отсутствует');
- const parts=fen.trim().split(/\\s+/);
+ const parts=fen.trim().split(/\s+/);
  if(parts.length!==6)throw new Error('Некорректный FEN: должно быть 6 полей');
  const rows=parts[0].split('/');
  if(rows.length!==8)throw new Error('Некорректный FEN: должно быть 8 рядов');
@@ -372,7 +372,7 @@ function validateAnalysisFEN(fen){
  if(parts[1]!=='w'&&parts[1]!=='b')throw new Error('Некорректная сторона хода в FEN');
  if(!/^(-|K?Q?k?q?)$/.test(parts[2]))throw new Error('Некорректные права рокировки в FEN');
  if(parts[3]!=='-'&&!/^[a-h][36]$/.test(parts[3]))throw new Error('Некорректное поле en passant в FEN');
- if(!/^\\d+$/.test(parts[4])||!/^\\d+$/.test(parts[5]))throw new Error('Некорректные счётчики FEN');
+ if(!/^\d+$/.test(parts[4])||!/^\d+$/.test(parts[5]))throw new Error('Некорректные счётчики FEN');
  return parts.join(' ');
 }
 function ensureStockfish(){
@@ -428,10 +428,10 @@ function evaluateFEN(fen){
    };
    const handleMessage=e=>{
     const line=String(e.data||'');
-    const m=line.match(/\\bscore (cp|mate) (-?\\d+)/);
+    const m=line.match(/\bscore (cp|mate) (-?\d+)/);
     if(m){scoreType=m[1];score=Number(m[2]);}
     if(line.startsWith('bestmove ')){
-     bestMove=line.split(/\\s+/)[1];
+     bestMove=line.split(/\s+/)[1];
      if(!bestMove||bestMove==='(none)'){finish(new Error('Stockfish не нашёл допустимый ход для позиции'));return;}
      finish();
     }
