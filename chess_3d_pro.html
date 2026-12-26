@@ -877,7 +877,7 @@ return false;
 // 3D-анимация убийства фигуры
 function triggerKillAnimation(victimMesh, victimColor) {
 playSound('kill');
-shakeIntensity = 0.35;
+shakeIntensity = 0.16;
 const pos = victimMesh.position.clone();
 scene.remove(victimMesh);
 const ringGeo = new THREE.RingGeometry(0.1, 0.25, 32);
@@ -891,10 +891,10 @@ const ring = new THREE.Mesh(ringGeo, ringMat);
 ring.rotation.x = -Math.PI / 2;
 ring.position.set(pos.x, 0.04, pos.z);
 scene.add(ring);
-activeAnims.push({ type: 'shockwave', mesh: ring, t: 0, duration: 0.45 });
+activeAnims.push({ type: 'shockwave', mesh: ring, t: 0, duration: 0.55 });
 const chunkMat = victimColor === 'w' ? matWhitePiece : matBlackPiece;
 const sparkMat = new THREE.MeshBasicMaterial({ color: THEMES[currentThemeIdx].killColor });
-for (let i = 0; i < 34; i++) {
+for (let i = 0; i < 20; i++) {
 const isSpark = i % 3 === 0;
 const size = isSpark ? 0.07 : (0.10 + Math.random() * 0.12);
 const geo = isSpark ? new THREE.OctahedronGeometry(size) : new THREE.DodecahedronGeometry(size);
@@ -907,15 +907,15 @@ pos.z + (Math.random() - 0.5) * 0.3
 chunk.castShadow = !isSpark;
 scene.add(chunk);
 const angle = Math.random() * Math.PI * 2;
-const speed = 1.8 + Math.random() * 3.8;
+const speed = 1.0 + Math.random() * 2.0;
 debrisParticles.push({
 mesh: chunk,
 vx: Math.cos(angle) * speed,
-vy: 3.2 + Math.random() * 4.5,
+vy: 2.0 + Math.random() * 2.6,
 vz: Math.sin(angle) * speed,
 rx: (Math.random() - 0.5) * 14,
 ry: (Math.random() - 0.5) * 14,
-life: 1.0
+life: 0.82
 });
 }
 }
@@ -952,7 +952,7 @@ mesh: rookMesh,
 start: rookMesh.position.clone(),
 end: new THREE.Vector3(rookToC - 3.5, 0.01, row - 3.5),
 t: 0,
-duration: 0.25
+duration: 0.34
 });
 }
 board[move.r][move.c] = piece;
@@ -994,14 +994,14 @@ if (capturedPiece && victimMesh) {
 const startPos = attackerMesh.position.clone();
 if (isDraggedDrop) startPos.y = Math.max(startPos.y, 1.4);
 activeAnims.push({
-type: 'killSlam',
+type: 'smoothCapture',
 mesh: attackerMesh,
 victimMesh,
 victimColor: capturedPiece.color,
 start: startPos,
 end: targetPos,
 t: 0,
-duration: isDraggedDrop ? 0.28 : 0.45,
+duration: isDraggedDrop ? 0.34 : 0.56,
 smashed: false,
 onComplete: finalize
 });
@@ -1012,7 +1012,7 @@ mesh: attackerMesh,
 start: attackerMesh.position.clone(),
 end: targetPos,
 t: 0,
-duration: isDraggedDrop ? 0.16 : 0.30,
+duration: isDraggedDrop ? 0.20 : 0.36,
 onComplete: () => {
 playSound('drop');
 finalize();
@@ -1381,13 +1381,13 @@ a.mesh.position.lerpVectors(a.start, a.end, ease);
 } else if (a.type === 'leap') {
 a.mesh.position.lerpVectors(a.start, a.end, ease);
 a.mesh.position.y += Math.sin(p * Math.PI) * 0.65;
-} else if (a.type === 'killSlam') {
+} else if (a.type === 'smoothCapture') {
 a.mesh.position.x = THREE.MathUtils.lerp(a.start.x, a.end.x, ease);
 a.mesh.position.z = THREE.MathUtils.lerp(a.start.z, a.end.z, ease);
-const arc = Math.sin(p * Math.PI) * 1.85;
-a.mesh.position.y = THREE.MathUtils.lerp(a.start.y, a.end.y, p * p) + arc;
-a.mesh.rotation.x = Math.sin(p * Math.PI * 2) * 0.35;
-if (p >= 0.78 && !a.smashed) {
+const arc = Math.sin(p * Math.PI) * 0.82;
+a.mesh.position.y = THREE.MathUtils.lerp(a.start.y, a.end.y, ease) + arc;
+a.mesh.rotation.y = Math.sin(p * Math.PI) * 0.16;
+if (p >= 0.70 && !a.smashed) {
 a.smashed = true;
 triggerKillAnimation(a.victimMesh, a.victimColor);
 }
