@@ -84,11 +84,13 @@ function updateOnlineBadge(text){onlineBadge.style.display=onlineMode?'flex':'no
 function applyOnlineState(state){
  if(!state||!Array.isArray(state.board)||state.board.length!==8)return;
  board=state.board.map(row=>row.map(p=>p?{...p}:null)); turn=state.turn;
+ const previousRecordCount=gameRecords.length;
  if(Array.isArray(state.gameRecords))gameRecords=state.gameRecords.map(r=>({...r,quality:r.quality?{...r.quality}:null}));
  castling={...state.castling}; enPassant=state.enPassant?{...state.enPassant}:null;
  lastMove=state.lastMove?{...state.lastMove}:null; gameOver=!!state.gameOver;
  activeAnims=[]; draggingPiece=null; clearHints(); modal.style.display='none';
  rebuildMeshesFromBoard(); refreshBoardColors();
+ if(gameRecords.length>previousRecordCount){const newest=gameRecords[gameRecords.length-1],movedMesh=pieceMeshes[newest.toR]?.[newest.toC];if(movedMesh){showMoveQualityBadge(movedMesh,newest);if(!newest.quality)analyzeMoveRecord(newest);}}
  if(!gameOver&&!hasAnyLegalMoves(board,turn,castling,enPassant))gameOver=true;
  if(gameOver){const check=isKingInCheck(board,turn);statusText.textContent=check?'Мат! Победили '+(turn==='w'?'Чёрные':'Белые'):'Пат! Ничья';}
  else updateStatus();
