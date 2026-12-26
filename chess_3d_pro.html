@@ -1123,10 +1123,23 @@ window.addEventListener('mouseup', onPointerUp);
 // Кнопки управления
 btnUndo.onclick = () => {if(!onlineMode)undoMove();else onlineInfo.textContent='Отмена хода отключена в онлайн-матче.';};
 document.getElementById('btn-ai').onclick = function () {
+if (onlineMode) {
+ if (onlineSocket && onlineSocket.connected) onlineSocket.emit('leaveRoom');
+ onlineMode=false;onlineColor=null;onlineRoomCode=null;reconnectingRoom=false;
+ localStorage.removeItem('chessbrilliant-online');
+ document.getElementById('btn-reset').disabled=false;
+ document.getElementById('btn-leave-room').style.display='none';
+ onlineBadge.style.display='none';
+ onlineInfo.textContent='Локальная игра. Онлайн-комната отключена.';
+ aiLevel=0;
+ this.textContent='🤖 2 Игрока';
+ updateStatus();
+ return;
+}
 aiLevel = (aiLevel + 1) % AI_MODES.length;
 this.textContent = '🤖 ' + AI_MODES[aiLevel];
 updateStatus();
-if (!onlineMode && aiLevel > 0 && turn === 'b' && !gameOver && activeAnims.length === 0) runAI();
+if (aiLevel > 0 && turn === 'b' && !gameOver && activeAnims.length === 0) runAI();
 };
 document.getElementById('btn-theme').onclick = function () {
 currentThemeIdx = (currentThemeIdx + 1) % THEMES.length;
