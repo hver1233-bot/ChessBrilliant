@@ -1437,7 +1437,7 @@ if (shakeIntensity > 0) shakeIntensity = Math.max(0, shakeIntensity - dt * 1.4);
 if(activeQualityBadge){
  const b=activeQualityBadge;
  if(b.mesh){
-  b.sprite.position.set(b.mesh.position.x-(b.(bookSprite?0.35:0):0),b.mesh.position.y+2.35,b.mesh.position.z);
+  b.sprite.position.set(b.mesh.position.x-(b.bookSprite?0.35:0),b.mesh.position.y+2.35,b.mesh.position.z);
   if(b.bookSprite)b.bookSprite.position.set(b.mesh.position.x+.42,b.mesh.position.y+2.35,b.mesh.position.z);
  }
  if(now>b.expiresAt){
