@@ -362,7 +362,9 @@ function ensureStockfish(){
  });
  return stockfishReadyPromise;
 }
-function evaluateFEN(fen,depth=8){
+const evaluationCache=new Map();
+function evaluateFEN(fen){
+ if(evaluationCache.has(fen))return evaluationCache.get(fen);
  const run=async()=>{
   await ensureStockfish();
   return new Promise((resolve,reject)=>{
@@ -371,16 +373,19 @@ function evaluateFEN(fen,depth=8){
    const timer=setTimeout(()=>{try{stockfishWorker.postMessage('stop');}catch(e){}finish(new Error('Stockfish timeout'));},14000);
    stockfishWorker.onmessage=e=>{
     const line=String(e.data||'');
-    const m=line.match(/\bscore (cp|mate) (-?\d+)/);
+    const m=line.match(/\\bscore (cp|mate) (-?\\d+)/);
     if(m){scoreType=m[1];score=Number(m[2]);}
-    if(line.startsWith('bestmove ')){bestMove=line.split(/\s+/)[1];finish();}
+    if(line.startsWith('bestmove ')){bestMove=line.split(/\\s+/)[1];finish();}
    };
    stockfishWorker.postMessage('position fen '+fen);
-   stockfishWorker.postMessage('go depth '+depth);
+   // Ограничиваем время на позицию, чтобы длинные партии не зависали.
+   stockfishWorker.postMessage('go movetime 350');
   });
  };
  const task=stockfishQueue.then(run,run);
  stockfishQueue=task.catch(()=>{});
+ evaluationCache.set(fen,task);
+ task.catch(()=>{if(evaluationCache.get(fen)===task)evaluationCache.delete(fen);});
  return task;
 }
 function classifyMove(loss,bestMatch){
@@ -397,9 +402,9 @@ function analyzeMoveRecord(record){
  if(moveAnalysisPromises.has(record))return moveAnalysisPromises.get(record);
  const task=(async()=>{
   try{
-   // Глубина 5 ускоряет массовый анализ длинных партий.
-   const before=await evaluateFEN(record.fenBefore,5);
-   const after=await evaluateFEN(record.fenAfter,5);
+   // Общие позиции соседних ходов берутся из кэша: обычно один поиск вместо двух.
+   const before=await evaluateFEN(record.fenBefore);
+   const after=await evaluateFEN(record.fenAfter);
    const beforeCp=scoreToCentipawns(before),afterCp=-scoreToCentipawns(after);
    const loss=Math.max(0,beforeCp-afterCp);
    const quality=classifyMove(loss,before.bestMove===record.uci);
@@ -901,7 +906,7 @@ async function showGameAnalysis(){
   const accuracy=list=>list.length?Math.round(list.reduce((sum,m)=>sum+(m.analysisError?50:Math.max(0,100-(m.loss||0)*.28)),0)/list.length):0;
   const whiteAcc=accuracy(byColor.w),blackAcc=accuracy(byColor.b);
   const rows=analyzed.map((m,i)=>'<div class="analysis-move"><strong>'+(i+1)+'. '+(m.color==='w'?'♙':'♟')+'</strong><span>'+squareName(m.fromR,m.fromC)+' → '+squareName(m.toR,m.toC)+' <span style="color:'+(m.quality?.color||'#94a3b8')+'">'+(m.quality?.symbol||'…')+' '+(m.quality?.label||'Нет данных')+'</span>'+(m.bestMove&&m.bestMove!==m.uci?'<br><span class="analysis-muted">Лучше было: '+m.bestMove+'</span>':'')+'</span><span class="analysis-muted">'+(m.loss==null?'—':(m.loss/100).toFixed(2))+' п.</span></div>').join('');
-  analysisResults.innerHTML='<div class="analysis-summary"><div class="analysis-stat"><b>Белые</b><br>'+whiteAcc+'% точность</div><div class="analysis-stat"><b>Чёрные</b><br>'+blackAcc+'% точность</div><div class="analysis-stat"><b>Ходов</b><br>'+analyzed.length+'</div></div><div class="analysis-muted">График преимущества (оценка в пользу белых)</div><canvas id="analysis-eval-graph" style="width:100%;height:130px;display:block;background:#101827;border-radius:10px;margin:8px 0 12px"></canvas><div class="analysis-muted">Оценка точности приблизительная; движок Stockfish 19 Lite, глубина 5.</div>'+rows;
+  analysisResults.innerHTML='<div class="analysis-summary"><div class="analysis-stat"><b>Белые</b><br>'+whiteAcc+'% точность</div><div class="analysis-stat"><b>Чёрные</b><br>'+blackAcc+'% точность</div><div class="analysis-stat"><b>Ходов</b><br>'+analyzed.length+'</div></div><div class="analysis-muted">График преимущества (оценка в пользу белых)</div><canvas id="analysis-eval-graph" style="width:100%;height:130px;display:block;background:#101827;border-radius:10px;margin:8px 0 12px"></canvas><div class="analysis-muted">Оценка точности приблизительная; движок Stockfish 19 Lite, лимит около 0,35 секунды на позицию.</div>'+rows;
   const graph=document.getElementById('analysis-eval-graph'),ctx=graph.getContext('2d'),dpr=window.devicePixelRatio||1,w=Math.max(300,graph.clientWidth),h=130;
   graph.width=w*dpr;graph.height=h*dpr;ctx.scale(dpr,dpr);ctx.strokeStyle='#64748b';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();
   const values=analyzed.map(m=>Math.max(-5,Math.min(5,(m.evalAfter||0)*(m.color==='w'?1:-1))));
