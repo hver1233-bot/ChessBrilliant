@@ -346,7 +346,11 @@ function ensureStockfish(){
  if(stockfishReadyPromise)return stockfishReadyPromise;
  stockfishReadyPromise=new Promise((resolve,reject)=>{
   try{
-   stockfishWorker=new Worker('https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/stockfish-19-lite-single.js');
+   const engineBase='https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/';
+    const workerSource='self.Module={locateFile:function(path){return '+JSON.stringify(engineBase)+'+path;}};importScripts('+JSON.stringify(engineBase+'stockfish-19-lite-single.js')+');';
+    const workerBlobUrl=URL.createObjectURL(new Blob([workerSource],{type:'text/javascript'}));
+    stockfishWorker=new Worker(workerBlobUrl);
+    URL.revokeObjectURL(workerBlobUrl);
    const fail=()=>{stockfishReadyPromise=null;try{stockfishWorker.terminate();}catch(e){}stockfishWorker=null;reject(new Error('Не удалось загрузить Stockfish'));};
    const timer=setTimeout(fail,18000);
    stockfishWorker.onerror=fail;
